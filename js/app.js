@@ -2,7 +2,7 @@ import {
   MEALS, MACROS, emptyMacros, macrosFor, totals, remaining, mealOfHour, parseNumber, todayISO, shiftDate,
   searchFoods, validateState, uid, dayStatus, weekOf, reconcileEntries,
   ZONES, addStock, deductStock, stockOf, daysLeft, findByBarcode, normalizeBarcode,
-  upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, recentFoods, lastGrams, cleanSavedMeal,
+  upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerSections, lastGrams, cleanSavedMeal,
 } from './logic.js';
 import { GOALS, ACTIVITY, PACES, ageOf, validateProfile, estimate, weeksToGoal } from './profile.js';
 import { loadState, saveState, askPersistent } from './store.js';
@@ -329,6 +329,18 @@ async function logIdea(i) {
   markNew(); await persist(); render(); toast('Ajouté au journal · retiré du stock');
 }
 
+const MACRO_LABELS = { kcal: 'Énergie', prot: 'Protéines', carbs: 'Glucides', sugars: 'dont sucres', fat: 'Lipides', fiber: 'Fibres' };
+/** Tableau des macros pour 100 g et, si grams est donné, pour cette quantité. Les valeurs inconnues restent « ? ». */
+function macroTable(per100, grams) {
+  const unit = (k) => (k === 'kcal' ? ' kcal' : ' g');
+  const forQty = (k) => (per100[k] == null ? '?' : fmt(macrosFor(per100, grams)[k]) + unit(k));
+  return `<table class="macros">
+    <thead><tr><th></th><th>100 g</th>${grams ? `<th>${fmt(grams)} g</th>` : ''}</tr></thead>
+    <tbody>${MACROS.filter((k) => k !== 'sugars' || per100.sugars != null).map((k) => `<tr${k === 'sugars' ? ' class="sub-row"' : ''}><th>${MACRO_LABELS[k]}</th>
+      <td>${per100[k] == null ? '?' : fmt(per100[k]) + unit(k)}</td>${grams ? `<td><b>${forQty(k)}</b></td>` : ''}</tr>`).join('')}</tbody>
+  </table>`;
+}
+
 function sheetStockItem(id) {
   const x = state.stock.find((s) => s.id === id); if (!x) return;
   const f = foodById(x.foodId);
@@ -339,9 +351,18 @@ function sheetStockItem(id) {
       <label>Emplacement<select id="sz">${ZONES.map((z) => `<option value="${z.id}" ${z.id === x.zone ? 'selected' : ''}>${z.label}</option>`).join('')}</select></label>
     </div>
     <label>DLC (facultatif)<input type="date" id="sd" value="${x.dlc || ''}"></label>
+    <details class="macros-box">
+      <summary>Valeurs nutritionnelles</summary>
+      <div id="smac"></div>
+    </details>
     <div id="serr" class="small" style="color:var(--danger)"></div>
     <button class="btn primary block" id="save">Enregistrer</button>
     <button class="btn danger block" id="del">Retirer du stock</button>`);
+  const drawMacros = () => {
+    const g = parseNumber($('#sg').value);
+    $('#smac').innerHTML = macroTable(f.per100, g > 0 ? g : null);
+  };
+  $('#sg').addEventListener('input', drawMacros); drawMacros();
   $('#save').addEventListener('click', async () => {
     const g = parseNumber($('#sg').value);
     if (!(g >= 0)) { $('#serr').textContent = 'Quantité invalide.'; return; }
@@ -381,10 +402,12 @@ function sheetCourses(zone = 'frigo', picked = null) {
   }
   openSheet(`
     <header><h3>Courses</h3><button class="icon-btn" data-action="close">Terminé</button></header>
-    <div class="small muted">Choisis un produit, indique la quantité, et enchaîne.</div>
-    <button class="btn primary block" data-action="scan" data-mode="courses" data-zone="${zone}">Scanner un code-barres</button>
-    <button class="btn block" data-action="food-new-courses" data-zone="${zone}">+ Nouvel aliment</button>
-    <label>Rechercher<input type="search" id="cq" placeholder="skyr, poulet…" autocomplete="off"></label>
+    <div class="stack search-hide">
+      <div class="small muted">Choisis un produit, indique la quantité, et enchaîne.</div>
+      <button class="btn primary block" data-action="scan" data-mode="courses" data-zone="${zone}">Scanner un code-barres</button>
+      <button class="btn block" data-action="food-new-courses" data-zone="${zone}">+ Nouvel aliment</button>
+    </div>
+    <input type="search" id="cq" placeholder="Rechercher un produit…" aria-label="Rechercher un produit" autocomplete="off">
     <div class="list" id="clist"></div>`);
   const input = $('#cq'), list = $('#clist');
   const draw = () => {
@@ -394,6 +417,7 @@ function sheetCourses(zone = 'frigo', picked = null) {
       </button>`).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
   };
   input.addEventListener('input', draw); draw();
+  searchMode(input);
 }
 
 
@@ -933,38 +957,72 @@ function render(animate = false) {
 let stopScan = null;
 sheet.addEventListener('close', () => { if (stopScan) { stopScan(); stopScan = null; } });
 
-function openSheet(html) { sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
+function openSheet(html) { sheet.classList.remove('searching'); sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
+
+/**
+ * Recherche dans une feuille : tant que le champ a le focus (ou un texte), la feuille passe en haut de l'écran
+ * et masque les éléments .search-hide, pour que les résultats restent visibles au-dessus du clavier.
+ */
+function searchMode(input) {
+  const fit = () => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    sheet.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    sheet.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
+  };
+  input.addEventListener('focus', () => {
+    sheet.classList.add('searching'); fit();
+    requestAnimationFrame(() => { sheet.scrollTop = 0; });
+  });
+  // Délai : un toucher sur un résultat retire le focus avant le clic ; on ne déplace rien avant qu'il soit pris en compte.
+  input.addEventListener('blur', () => setTimeout(() => { if (input.isConnected && document.activeElement !== input && !input.value.trim()) sheet.classList.remove('searching'); }, 300));
+}
+window.visualViewport?.addEventListener('resize', () => {
+  if (!sheet.classList.contains('searching')) return;
+  sheet.style.setProperty('--vvh', `${Math.round(window.visualViewport.height)}px`);
+  sheet.style.setProperty('--vvt', `${Math.round(window.visualViewport.offsetTop)}px`);
+});
 function closeSheet() { if (sheet.open) sheet.close(); }
 
 function sheetAdd(meal) {
   const prevCount = state.entries.filter((e) => e.date === shiftDate(date, -1) && e.meal === meal).length;
   openSheet(`
     <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
-    <button class="btn primary block" data-action="scan" data-mode="meal" data-meal="${meal}">Scanner un code-barres</button>
-    <div class="grid2">
-      <button class="btn" data-action="quick" data-meal="${meal}">Saisie rapide</button>
-      <button class="btn" data-action="food-new-from-add" data-meal="${meal}">Nouvel aliment</button>
+    <div class="stack search-hide">
+      <button class="btn primary block" data-action="scan" data-mode="meal" data-meal="${meal}">Scanner un code-barres</button>
+      <div class="grid2">
+        <button class="btn" data-action="quick" data-meal="${meal}">Saisie rapide</button>
+        <button class="btn" data-action="food-new-from-add" data-meal="${meal}">Nouvel aliment</button>
+      </div>
+      <div class="grid2">
+        <button class="btn" data-action="saved-meals" data-meal="${meal}">⭐ Mes repas${(state.meals || []).length ? ` (${state.meals.length})` : ''}</button>
+        <button class="btn" data-action="copy-prev" data-meal="${meal}" ${prevCount ? '' : 'disabled'}>Copier hier</button>
+      </div>
     </div>
-    <div class="grid2">
-      <button class="btn" data-action="saved-meals" data-meal="${meal}">⭐ Mes repas${(state.meals || []).length ? ` (${state.meals.length})` : ''}</button>
-      <button class="btn" data-action="copy-prev" data-meal="${meal}" ${prevCount ? '' : 'disabled'}>Copier hier</button>
-    </div>
-    <label>Rechercher dans mes aliments<input type="search" id="add-q" placeholder="skyr, poulet…" autocomplete="off"></label>
+    <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
     <div class="list" id="add-list"></div>`);
   const list = $('#add-list'), input = $('#add-q');
-  const row = (f) => `
+  const row = (f) => {
+    const st = stockOf(state.stock, f.id);
+    return `
       <button type="button" class="item" data-action="pick" data-id="${esc(f.id)}" data-meal="${meal}">
-        <span>${esc(f.name)}<br><span class="sub">${fmt(f.per100.kcal)} kcal · ${fmt(f.per100.prot)} g prot /100 g</span></span>
+        <span>${esc(f.name)}<br><span class="sub">${fmt(f.per100.kcal)} kcal · ${fmt(f.per100.prot)} g prot /100 g${st > 0 ? ` · <span class="in-stock">${fmt(st)} g en stock</span>` : ''}</span></span>
       </button>`;
+  };
+  const section = (title, foods) => (foods.length ? `<div class="list-title">${title}</div>${foods.map(row).join('')}` : '');
   const draw = () => {
-    const foods = searchFoods(state.foods, input.value);
-    const freq = input.value.trim() ? [] : recentFoods(state.entries, state.foods, todayISO());
-    const ids = new Set(freq.map((f) => f.id));
-    const rest = foods.filter((f) => !ids.has(f.id));
-    list.innerHTML = (freq.length ? `<div class="list-title">Fréquents</div>${freq.map(row).join('')}${rest.length ? '<div class="list-title">Tous les aliments</div>' : ''}` : '')
-      + rest.map(row).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
+    if (input.value.trim()) {
+      list.innerHTML = searchFoods(state.foods, input.value).map(row).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
+      return;
+    }
+    const s = pickerSections(state.entries, state.foods, state.stock, todayISO());
+    const firsts = s.recent.length + s.frequent.length + s.stock.length;
+    list.innerHTML = section('Récents', s.recent) + section('Fréquents', s.frequent) + section('Dans mon stock', s.stock)
+      + (firsts ? section('Tous les aliments', s.others) : s.others.map(row).join(''))
+      || '<div class="item"><span class="sub">Aucun aliment : scanne un produit ou crée-le.</span></div>';
   };
   input.addEventListener('input', draw); draw();
+  searchMode(input);
 }
 
 /* ---------- Repas enregistrés et copie ---------- */
@@ -1045,9 +1103,11 @@ function sheetMealEdit(id, fromMeal) {
   const back = fromMeal ? `<button class="icon-btn" data-action="saved-open" data-id="${esc(id)}" data-meal="${fromMeal}">Retour</button>` : '<button class="icon-btn" data-action="close">Fermer</button>';
   openSheet(`
     <header><h3>${orig ? 'Modifier le repas' : 'Nouveau repas'}</h3>${back}</header>
-    <label>Nom du repas<input type="text" id="me-name" value="${esc(draft.name)}" placeholder="Carbos, burger frites…" autocomplete="off"></label>
-    <div class="list" id="me-items"></div>
-    <b id="me-total"></b>
+    <div class="stack search-hide">
+      <label>Nom du repas<input type="text" id="me-name" value="${esc(draft.name)}" placeholder="Carbos, burger frites…" autocomplete="off"></label>
+      <div class="list" id="me-items"></div>
+      <b id="me-total"></b>
+    </div>
     <label>Ajouter un aliment<input type="search" id="me-q" placeholder="lardons, pâtes…" autocomplete="off"></label>
     <div class="list" id="me-res" hidden></div>
     <div id="me-err" class="small" style="color:var(--danger)"></div>
@@ -1083,6 +1143,7 @@ function sheetMealEdit(id, fromMeal) {
       || '<div class="item"><span class="sub">Aucun aliment trouvé</span></div>';
   };
   q.addEventListener('input', drawRes);
+  searchMode(q);
   res.addEventListener('click', (e) => {
     const b = e.target.closest('[data-fid]'); if (!b) return;
     const f = foodById(b.dataset.fid); if (!f) return;

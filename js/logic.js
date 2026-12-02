@@ -161,6 +161,29 @@ export function recentFoods(entries, foods, today, max = 8) {
     .map(([id]) => byId.get(id));
 }
 
+/**
+ * Sections du choix d'aliment (sans recherche), sans doublon :
+ * Récents (derniers saisis, le plus récent d'abord), Fréquents (les plus saisis sur 30 jours),
+ * Dans mon stock (quantité > 0), puis tous les autres par ordre alphabétique.
+ */
+export function pickerSections(entries, foods, stock, today, { recent = 5, frequent = 5 } = {}) {
+  const byId = new Map(foods.map((f) => [f.id, f]));
+  const lastSeen = new Map();
+  entries.forEach((e, i) => {
+    if (!e.foodId || !byId.has(e.foodId)) return;
+    const prev = lastSeen.get(e.foodId);
+    if (!prev || e.date > prev.date || (e.date === prev.date && i > prev.i)) lastSeen.set(e.foodId, { date: e.date, i });
+  });
+  const rec = [...lastSeen].sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].i - a[1].i).slice(0, recent).map(([id]) => byId.get(id));
+  const taken = new Set(rec.map((f) => f.id));
+  const freq = recentFoods(entries, foods, today, recent + frequent).filter((f) => !taken.has(f.id)).slice(0, frequent);
+  freq.forEach((f) => taken.add(f.id));
+  const inStock = searchFoods(foods, '').filter((f) => !taken.has(f.id) && stockOf(stock, f.id) > 0);
+  inStock.forEach((f) => taken.add(f.id));
+  const others = searchFoods(foods, '').filter((f) => !taken.has(f.id));
+  return { recent: rec, frequent: freq, stock: inStock, others };
+}
+
 /** Dernière quantité (g) notée pour un aliment, null s'il n'a jamais été utilisé. */
 export function lastGrams(entries, foodId) {
   let best = null;

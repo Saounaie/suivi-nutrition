@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ageOf, bmr, estimate, weeksToGoal, validateProfile, cleanProfile } from '../js/profile.js';
-import { validateState, recentFoods, lastGrams } from '../js/logic.js';
+import { validateState, recentFoods, lastGrams, pickerSections } from '../js/logic.js';
 
 const TODAY = new Date(2026, 10, 14); // 14 novembre 2026
 const base = { sex: 'm', birthDate: '1990-06-15', height: 180, activity: 'moderate', goal: 'loss', pace: 0.5 };
@@ -99,4 +99,19 @@ test('lastGrams : dernière quantité utilisée', () => {
   const entries = [{ date: '2026-11-10', foodId: 'a', grams: 100 }, { date: '2026-11-12', foodId: 'a', grams: 150 }, { date: '2026-11-11', foodId: 'b', grams: 20 }];
   assert.equal(lastGrams(entries, 'a'), 150);
   assert.equal(lastGrams(entries, 'zzz'), null);
+});
+
+test('pickerSections : récents, puis fréquents, puis stock, puis le reste, sans doublon', () => {
+  const foods = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id }));
+  const e = (date, foodId) => ({ date, foodId, grams: 10 });
+  const entries = [e('2026-11-01', 'c'), e('2026-11-02', 'c'), e('2026-11-03', 'c'), e('2026-11-05', 'b'), e('2026-11-10', 'a'), e('2026-11-10', 'b'), e('2026-11-10', 'zzz')];
+  const stock = [{ foodId: 'd', grams: 300 }, { foodId: 'a', grams: 50 }, { foodId: 'e', grams: 0 }];
+  const s = pickerSections(entries, foods, stock, '2026-11-14', { recent: 2, frequent: 2 });
+  assert.deepEqual(s.recent.map((f) => f.id), ['b', 'a']); // même jour : la dernière saisie d'abord
+  assert.deepEqual(s.frequent.map((f) => f.id), ['c']); // c saisi 3 fois, a et b déjà dans Récents
+  assert.deepEqual(s.stock.map((f) => f.id), ['d']); // a est en stock mais déjà affiché ; e à 0 g
+  assert.deepEqual(s.others.map((f) => f.id), ['e', 'f']);
+  const empty = pickerSections([], foods, [], '2026-11-14');
+  assert.equal(empty.recent.length + empty.frequent.length + empty.stock.length, 0);
+  assert.equal(empty.others.length, 6);
 });

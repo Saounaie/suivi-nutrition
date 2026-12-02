@@ -303,3 +303,18 @@ body.wz-open { overflow: hidden; }
 .me-row > span:first-child { flex: 1; min-width: 0; }
 .me-row .me-g { width: 76px; min-height: 44px; flex: none; text-align: right; padding: 0 10px; }
 .me-row .me-rm { color: var(--danger); flex: none; }
+
+/* Recherche dans une feuille : feuille en haut, résultats visibles au-dessus du clavier */
+dialog.searching { margin: var(--vvt, 0px) auto auto; border-radius: 0 0 28px 28px; max-height: var(--vvh, 100dvh); animation: none; }
+dialog.searching .sheet { padding-top: calc(10px + env(safe-area-inset-top)); }
+dialog.searching .sheet::before, dialog.searching .search-hide { display: none; }
+.item .in-stock { color: var(--accent); }
+
+/* Détails nutritionnels (frigo) */
+.macros-box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0 16px; }
+.macros-box summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.macros { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.macros th, .macros td { padding: 7px 4px; border-top: 1px solid var(--line); text-align: right; font-weight: 400; }
+.macros thead th { border-top: 0; color: var(--muted); font-size: 13px; }
+.macros tbody th { text-align: left; }
+.macros .sub-row th { padding-left: 16px; color: var(--muted); }
