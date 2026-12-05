@@ -184,6 +184,44 @@ export function pickerSections(entries, foods, stock, today, { recent = 5, frequ
   return { recent: rec, frequent: freq, stock: inStock, others };
 }
 
+/**
+ * Liste complète d'une catégorie du choix d'aliment (vue plein écran).
+ * kind : 'recent' (déjà utilisés, du plus récent au plus ancien), 'frequent' (les plus utilisés sur 90 jours),
+ * 'stock' (en stock, A-Z) ou 'all' (tous, A-Z). Contrairement à pickerSections, un aliment peut apparaître dans plusieurs catégories.
+ */
+export function pickerCategory(kind, entries, foods, stock, today) {
+  const byId = new Map(foods.map((f) => [f.id, f]));
+  if (kind === 'recent') {
+    const last = new Map();
+    entries.forEach((e, i) => {
+      if (!e.foodId || !byId.has(e.foodId)) return;
+      const p = last.get(e.foodId);
+      if (!p || e.date > p.date || (e.date === p.date && i > p.i)) last.set(e.foodId, { date: e.date, i });
+    });
+    return [...last].sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].i - a[1].i).map(([id]) => byId.get(id));
+  }
+  if (kind === 'frequent') {
+    const from = shiftDate(today, -90), use = new Map();
+    for (const e of entries) {
+      if (!e.foodId || !byId.has(e.foodId) || e.date < from) continue;
+      const u = use.get(e.foodId) || { count: 0, last: '' };
+      u.count++; if (e.date > u.last) u.last = e.date;
+      use.set(e.foodId, u);
+    }
+    return [...use].sort((a, b) => b[1].count - a[1].count || b[1].last.localeCompare(a[1].last)).map(([id]) => byId.get(id));
+  }
+  if (kind === 'stock') return searchFoods(foods, '').filter((f) => stockOf(stock, f.id) > 0);
+  return searchFoods(foods, '');
+}
+
+/** Indice de la valeur de `xs` (triées croissantes) la plus proche de `x` ; -1 si la liste est vide. */
+export function nearestIndex(xs, x) {
+  if (!xs.length) return -1;
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xs[mid] <= x) lo = mid; else hi = mid; }
+  return Math.abs(xs[hi] - x) < Math.abs(x - xs[lo]) ? hi : lo;
+}
+
 /** Dernière quantité (g) notée pour un aliment, null s'il n'a jamais été utilisé. */
 export function lastGrams(entries, foodId) {
   let best = null;
