@@ -201,6 +201,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px); a
 .alert.nag span { flex: 1 1 200px; }
 .alert.nag .btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .alert.nag .icon-btn { min-height: 36px; }
+.chart { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.chart .c-line { stroke: var(--text); stroke-width: 1; opacity: .35; }
+.chart .c-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.chart .c-tip rect { fill: var(--text); }
+.chart .c-tip text { fill: var(--bg); }
+.chart .c-tip .c-kg { font: 700 12px var(--display); }
+.chart .c-tip .c-date { font-size: 9px; opacity: .8; }
 .chart .goal-line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .8; }
 .chart text.goal-txt { fill: var(--accent); font-weight: 600; }
 .eta { font-size: 14px; padding: 10px 12px; border-radius: 14px; background: var(--soft); }
@@ -305,6 +312,28 @@ body.wz-open { overflow: hidden; }
 .me-row .me-rm { color: var(--danger); flex: none; }
 
 /* Recherche dans une feuille : feuille en haut, résultats visibles au-dessus du clavier */
+/* Choix d'aliment : barre d'actions en icônes, tuiles de catégories, vue plein écran */
+.toolbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 66px; padding: 8px 2px; border-radius: 16px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: 600 11.5px/1.15 var(--font); text-align: center; cursor: pointer; transition: transform .12s, background .15s; }
+.tool svg { color: var(--accent); }
+.tool:active { transform: scale(.95); }
+.tool.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: var(--accent-ink); }
+.tool.primary svg { color: var(--accent-ink); }
+.tool:disabled { opacity: .4; cursor: default; }
+.cats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cat { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 10px 10px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform .12s, background .15s; }
+.cat:active { transform: scale(.97); background: var(--card-2); }
+.cat:disabled { opacity: .45; cursor: default; }
+.cat-ico { flex: none; width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: var(--soft); color: var(--accent); }
+.cat-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cat-txt b { font-size: 14px; line-height: 1.2; }
+.cat-txt .sub { font-size: 12px; color: var(--muted); }
+.cat .chev { color: var(--muted); opacity: .6; flex: none; }
+.icon-btn.back { display: inline-flex; align-items: center; gap: 2px; padding-left: 0; }
+dialog.full { margin: 0 auto; height: 100dvh; max-height: 100dvh; border-radius: 0; animation: none; }
+dialog.full .sheet { min-height: 100%; box-sizing: border-box; padding-top: calc(12px + env(safe-area-inset-top)); }
+dialog.full .sheet::before { display: none; }
+dialog.full.searching { height: var(--vvh, 100dvh); }
 dialog.searching { margin: var(--vvt, 0px) auto auto; border-radius: 0 0 28px 28px; max-height: var(--vvh, 100dvh); animation: none; }
 dialog.searching .sheet { padding-top: calc(10px + env(safe-area-inset-top)); }
 dialog.searching .sheet::before, dialog.searching .search-hide { display: none; }

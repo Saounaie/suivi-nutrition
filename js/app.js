@@ -2,7 +2,7 @@ import {
   MEALS, MACROS, emptyMacros, macrosFor, totals, remaining, mealOfHour, parseNumber, todayISO, shiftDate,
   searchFoods, validateState, uid, dayStatus, weekOf, reconcileEntries,
   ZONES, addStock, deductStock, stockOf, daysLeft, findByBarcode, normalizeBarcode,
-  upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerSections, lastGrams, cleanSavedMeal,
+  upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerCategory, nearestIndex, lastGrams, cleanSavedMeal,
 } from './logic.js';
 import { GOALS, ACTIVITY, PACES, ageOf, validateProfile, estimate, weeksToGoal } from './profile.js';
 import { loadState, saveState, askPersistent } from './store.js';
@@ -444,7 +444,50 @@ function chartSVG(points, goal = null) {
     ${pts.map((p) => `<circle class="raw" cx="${x(p.date)}" cy="${y(p.value)}" r="2.5"/>`).join('')}
     <polyline class="avg" points="${avg.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')}"/>
     <text x="${L}" y="${H - 6}">${fd(pts[0].date)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${fd(pts[pts.length - 1].date)}</text>
+    <g class="cursor" visibility="hidden"><line class="c-line" y1="${T}" y2="${H - B}"/><circle class="c-dot" r="5"/>
+      <g class="c-tip"><rect rx="7" height="30"/><text class="c-kg" y="13" text-anchor="middle"></text><text class="c-date" y="25" text-anchor="middle"></text></g></g>
   </svg>`;
+}
+
+/** Points du graphique affiché (coordonnées SVG), utilisés par bindChart pour l'infobulle. */
+let chartPoints = [];
+function chartPointsOf(points) {
+  const pts = chartDays ? points.filter((p) => p.date >= shiftDate(todayISO(), -chartDays)) : points;
+  if (pts.length < 2) return [];
+  const svg = $('svg.chart'); if (!svg) return [];
+  // Les cercles sont dans le même ordre que pts.
+  return [...svg.querySelectorAll('circle.raw')].map((c, i) => ({ x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')), ...pts[i] }));
+}
+
+/** Toucher ou glisser sur le graphique : repère + infobulle (poids et date) du point le plus proche. */
+function bindChart(points) {
+  const svg = $('svg.chart'); if (!svg) return;
+  chartPoints = chartPointsOf(points);
+  if (!chartPoints.length) return;
+  const W = 340, cur = svg.querySelector('.cursor'), xs = chartPoints.map((p) => p.x);
+  let lastI = -1;
+  const show = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = nearestIndex(xs, ((ev.clientX - r.left) / r.width) * W);
+    if (i < 0 || i === lastI) return;
+    lastI = i;
+    const p = chartPoints[i];
+    cur.setAttribute('visibility', 'visible');
+    cur.querySelector('.c-line').setAttribute('x1', p.x); cur.querySelector('.c-line').setAttribute('x2', p.x);
+    cur.querySelector('.c-dot').setAttribute('cx', p.x); cur.querySelector('.c-dot').setAttribute('cy', p.y);
+    const kg = `${fmt(p.value)} kg`, dt = new Date(p.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    const w = Math.max(kg.length * 7.5, dt.length * 5.6) + 16;
+    const tx = Math.min(Math.max(p.x, 34 + w / 2), W - 8 - w / 2);
+    // Infobulle au-dessus du point (sous le point s'il est tout en haut), pour ne pas être cachée par le doigt.
+    const ty = p.y - 40 < 2 ? p.y + 10 : p.y - 40;
+    const tip = cur.querySelector('.c-tip');
+    tip.setAttribute('transform', `translate(${tx - w / 2},${ty})`);
+    tip.querySelector('rect').setAttribute('width', w);
+    tip.querySelector('.c-kg').setAttribute('x', w / 2); tip.querySelector('.c-kg').textContent = kg;
+    tip.querySelector('.c-date').setAttribute('x', w / 2); tip.querySelector('.c-date').textContent = dt;
+  };
+  svg.addEventListener('pointerdown', (ev) => { lastI = -1; show(ev); });
+  svg.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' || ev.buttons || ev.pressure > 0) show(ev); });
 }
 
 const unlockedIds = () => TROPHIES.filter((t) => t.id in (state.trophies || {})).map((t) => t.id);
@@ -577,7 +620,7 @@ function renderTrack() {
     <h2>Courbe de poids</h2>
     <div class="card">
       <div class="chips" style="margin-bottom:8px">${[[30, '30 j'], [90, '90 j'], [0, 'Tout']].map(([d, l]) => `<button type="button" class="chip ${chartDays === d ? 'on' : ''}" data-action="chart-range" data-days="${d}">${l}</button>`).join('')}</div>
-      ${chartSVG(weights, state.settings.goalWeight)}<div class="small muted">Points : pesées · trait : moyenne sur 7 jours${state.settings.goalWeight ? ' · pointillés : objectif' : ''}</div></div>
+      ${chartSVG(weights, state.settings.goalWeight)}<div class="small muted">Points : pesées · trait : moyenne sur 7 jours${state.settings.goalWeight ? ' · pointillés : objectif' : ''}. Touche ou glisse sur la courbe pour voir le poids d'un jour.</div></div>
     ${goalHTML(st)}
     <h2>Bilan</h2>
     <div class="stats">
@@ -602,6 +645,7 @@ function renderTrack() {
     upsertBody(state.body, { date, weight: w, waist: t });
     await persist(); render(); toast('Mesure enregistrée');
   });
+  bindChart(weights);
 }
 
 
@@ -957,7 +1001,7 @@ function render(animate = false) {
 let stopScan = null;
 sheet.addEventListener('close', () => { if (stopScan) { stopScan(); stopScan = null; } });
 
-function openSheet(html) { sheet.classList.remove('searching'); sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
+function openSheet(html) { sheet.classList.remove('searching', 'full'); sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
 
 /**
  * Recherche dans une feuille : tant que le champ a le focus (ou un texte), la feuille passe en haut de l'écran
@@ -984,45 +1028,86 @@ window.visualViewport?.addEventListener('resize', () => {
 });
 function closeSheet() { if (sheet.open) sheet.close(); }
 
-function sheetAdd(meal) {
-  const prevCount = state.entries.filter((e) => e.date === shiftDate(date, -1) && e.meal === meal).length;
-  openSheet(`
-    <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
-    <div class="stack search-hide">
-      <button class="btn primary block" data-action="scan" data-mode="meal" data-meal="${meal}">Scanner un code-barres</button>
-      <div class="grid2">
-        <button class="btn" data-action="quick" data-meal="${meal}">Saisie rapide</button>
-        <button class="btn" data-action="food-new-from-add" data-meal="${meal}">Nouvel aliment</button>
-      </div>
-      <div class="grid2">
-        <button class="btn" data-action="saved-meals" data-meal="${meal}">⭐ Mes repas${(state.meals || []).length ? ` (${state.meals.length})` : ''}</button>
-        <button class="btn" data-action="copy-prev" data-meal="${meal}" ${prevCount ? '' : 'disabled'}>Copier hier</button>
-      </div>
-    </div>
-    <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
-    <div class="list" id="add-list"></div>`);
-  const list = $('#add-list'), input = $('#add-q');
-  const row = (f) => {
-    const st = stockOf(state.stock, f.id);
-    return `
+const CATS = [
+  { id: 'recent', label: 'Récents', ico: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>' },
+  { id: 'frequent', label: 'Fréquents', ico: '<path d="M6 20v-8M12 20V5M18 20v-5"/>' },
+  { id: 'stock', label: 'Dans mon stock', ico: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 10h14M8.5 6.5v1.5M8.5 13v2.5"/>' },
+  { id: 'all', label: 'Tous les aliments', ico: '<path d="M4 6h16M4 12h16M4 18h16"/>' },
+];
+const TOOLS = [
+  { action: 'scan', label: 'Scanner', extra: 'data-mode="meal"', primary: true, ico: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/>' },
+  { action: 'quick', label: 'Rapide', ico: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>' },
+  { action: 'food-new-from-add', label: 'Nouvel aliment', ico: '<path d="M12 5v14M5 12h14"/>' },
+  { action: 'saved-meals', label: 'Mes repas', ico: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>' },
+  { action: 'copy-prev', label: 'Copier hier', ico: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>' },
+];
+const svgIco = (paths, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const chevIco = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+
+/** Ligne d'aliment cliquable du choix d'aliment. */
+function pickRow(f, meal) {
+  const st = stockOf(state.stock, f.id);
+  return `
       <button type="button" class="item" data-action="pick" data-id="${esc(f.id)}" data-meal="${meal}">
         <span>${esc(f.name)}<br><span class="sub">${fmt(f.per100.kcal)} kcal · ${fmt(f.per100.prot)} g prot /100 g${st > 0 ? ` · <span class="in-stock">${fmt(st)} g en stock</span>` : ''}</span></span>
       </button>`;
-  };
-  const section = (title, foods) => (foods.length ? `<div class="list-title">${title}</div>${foods.map(row).join('')}` : '');
+}
+
+/**
+ * Ajouter un aliment : barre d'actions compacte (icônes), recherche, puis une tuile par catégorie
+ * qui ouvre la liste complète (sheetCategory). Les derniers aliments utilisés restent visibles en dessous.
+ */
+function sheetAdd(meal) {
+  const prevCount = state.entries.filter((e) => e.date === shiftDate(date, -1) && e.meal === meal).length;
+  const today = todayISO();
+  const counts = Object.fromEntries(CATS.map((c) => [c.id, pickerCategory(c.id, state.entries, state.foods, state.stock, today).length]));
+  const nMeals = (state.meals || []).length;
+  openSheet(`
+    <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    <div class="toolbar search-hide">
+      ${TOOLS.map((t) => `<button type="button" class="tool${t.primary ? ' primary' : ''}" data-action="${t.action}" data-meal="${meal}" ${t.extra || ''} ${t.action === 'copy-prev' && !prevCount ? 'disabled' : ''}>
+        ${svgIco(t.ico)}<span>${t.label}${t.action === 'saved-meals' && nMeals ? ` (${nMeals})` : ''}</span></button>`).join('')}
+    </div>
+    <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
+    <div class="cats search-hide">
+      ${CATS.map((c) => `<button type="button" class="cat" data-action="cat-open" data-cat="${c.id}" data-meal="${meal}" ${counts[c.id] ? '' : 'disabled'}>
+        <span class="cat-ico">${svgIco(c.ico, 20)}</span><span class="cat-txt"><b>${c.label}</b><span class="sub">${counts[c.id]} aliment${counts[c.id] > 1 ? 's' : ''}</span></span>${chevIco}</button>`).join('')}
+    </div>
+    <div class="list" id="add-list"></div>`);
+  const list = $('#add-list'), input = $('#add-q');
   const draw = () => {
     if (input.value.trim()) {
-      list.innerHTML = searchFoods(state.foods, input.value).map(row).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
+      list.innerHTML = searchFoods(state.foods, input.value).map((f) => pickRow(f, meal)).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
       return;
     }
-    const s = pickerSections(state.entries, state.foods, state.stock, todayISO());
-    const firsts = s.recent.length + s.frequent.length + s.stock.length;
-    list.innerHTML = section('Récents', s.recent) + section('Fréquents', s.frequent) + section('Dans mon stock', s.stock)
-      + (firsts ? section('Tous les aliments', s.others) : s.others.map(row).join(''))
-      || '<div class="item"><span class="sub">Aucun aliment : scanne un produit ou crée-le.</span></div>';
+    const rec = pickerCategory('recent', state.entries, state.foods, state.stock, today).slice(0, 6);
+    list.innerHTML = rec.length ? `<div class="list-title">Derniers utilisés</div>${rec.map((f) => pickRow(f, meal)).join('')}`
+      : state.foods.length ? '' : '<div class="item"><span class="sub">Aucun aliment : scanne un produit ou crée-le.</span></div>';
+    list.hidden = !list.innerHTML;
+  };
+  input.addEventListener('input', () => { list.hidden = false; draw(); }); draw();
+  searchMode(input);
+}
+
+/** Vue plein écran d'une catégorie : tous ses aliments, un filtre, et Retour vers l'écran Ajouter. */
+function sheetCategory(cat, meal) {
+  const c = CATS.find((x) => x.id === cat) || CATS[3];
+  const foods = pickerCategory(c.id, state.entries, state.foods, state.stock, todayISO());
+  openSheet(`
+    <header><button class="icon-btn back" data-action="add" data-meal="${meal}" aria-label="Retour"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Retour</button>
+      <h3>${c.label} <span class="muted small">(${foods.length})</span></h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    <input type="search" id="cat-q" placeholder="Filtrer : ${c.label.toLowerCase()}…" aria-label="Filtrer la liste" autocomplete="off">
+    <div class="list" id="cat-list"></div>`);
+  sheet.classList.add('full');
+  const list = $('#cat-list'), input = $('#cat-q');
+  const draw = () => {
+    const q = input.value.trim();
+    const shown = q ? searchFoods(foods, q) : foods;
+    list.innerHTML = shown.map((f) => pickRow(f, meal)).join('') || `<div class="item"><span class="sub">${q ? 'Aucun résultat' : 'Aucun aliment dans cette catégorie.'}</span></div>`;
   };
   input.addEventListener('input', draw); draw();
   searchMode(input);
+  sheet.scrollTop = 0;
 }
 
 /* ---------- Repas enregistrés et copie ---------- */
@@ -1412,6 +1497,7 @@ document.addEventListener('click', (e) => {
     goto: () => { date = el.dataset.date; render(true); },
     'today-btn': () => { date = todayISO(); render(true); },
     add: () => sheetAdd(meal),
+    'cat-open': () => sheetCategory(el.dataset.cat, meal),
     close: closeSheet,
     pick: () => sheetQuantity(id, meal),
     quick: () => sheetQuick(meal),
