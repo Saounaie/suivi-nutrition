@@ -1,8 +1,8 @@
 // État partagé de l'appli (données, onglet, jour affiché) et enregistrement.
-import { todayISO } from '../logic.js';
+import { logicalDay, todayISO } from '../logic.js';
 import { setSoundEnabled } from '../sound.js';
 import { saveState } from '../store.js';
-import { toast } from './dom.js';
+import { dateLabel, toast } from './dom.js';
 import { checkProgress } from './motivation.js';
 import { scheduleSync } from './synchro.js';
 
@@ -12,6 +12,17 @@ export let tab = 'today';
 export const setTab = (v) => { tab = v; };
 export let date = todayISO();
 export const setDate = (v) => { date = v; };
+let seenDay = logicalDay();
+export const dayChanged = () => logicalDay() !== seenDay;
+/** Nouvelle journée depuis la dernière vérification (appli restée en mémoire) : revient à aujourd'hui. Renvoie true si c'est le cas. */
+export function rollOver() {
+  if (!dayChanged()) return false;
+  seenDay = logicalDay();
+  date = todayISO();
+  return true;
+}
+/** Rappel du jour visé dans les feuilles d'ajout, quand ce n'est pas aujourd'hui. */
+export const dayNote = () => (date === todayISO() ? '' : `<div class="day-note">Pour le ${dateLabel(date)}</div>`);
 export const foodById = (id) => state.foods.find((f) => f.id === id);
 
 export async function persist() {

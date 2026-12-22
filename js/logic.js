@@ -72,6 +72,22 @@ export function shiftDate(iso, days) {
   return todayISO(new Date(y, m - 1, d + days));
 }
 
+/** Heure à laquelle commence une nouvelle journée de saisie : on note souvent le dîner après minuit. */
+export const DAY_START_HOUR = 4;
+
+/** Journée de saisie en cours : avant 4 h, c'est encore la veille. */
+export function logicalDay(now = new Date()) {
+  const d = new Date(now);
+  d.setHours(d.getHours() - DAY_START_HOUR);
+  return todayISO(d);
+}
+
+/** Même jour de la semaine, une semaine avant (dir -1) ou après (dir 1), sans dépasser aujourd'hui. */
+export function shiftWeek(iso, dir, today) {
+  const d = shiftDate(iso, 7 * dir);
+  return d > today ? today : d;
+}
+
 export function normalize(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }

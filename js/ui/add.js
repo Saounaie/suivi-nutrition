@@ -5,7 +5,7 @@ import {
 import { $, closeSheet, esc, fmt, openSheet, searchMode, sheet, svgIco, toast } from './dom.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
-import { date, foodById, persist, state, zoneOf } from './store.js';
+import { date, dayNote, foodById, persist, state, zoneOf } from './store.js';
 
 const CATS = [
   { id: 'stock', label: 'Dans mon stock', ico: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 10h14M8.5 6.5v1.5M8.5 13v2.5"/>' },
@@ -17,7 +17,7 @@ const TOOLS = [
   { action: 'quick', label: 'Saisie rapide', ico: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>' },
   { action: 'copy-prev', label: 'Copier hier', ico: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>' },
 ];
-const SCAN_ICO = '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/>';
+export const SCAN_ICO = '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/>';
 const RECENT_MAX = 8;
 
 /** Ligne d'aliment cliquable du choix d'aliment. */
@@ -43,6 +43,7 @@ export function sheetAdd(meal) {
   const nMeals = (state.meals || []).length;
   openSheet(`
     <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    ${dayNote()}
     <div class="search-row">
       <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
       <button type="button" class="scan-btn" data-action="scan" data-mode="meal" data-meal="${meal}" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button>
@@ -115,6 +116,7 @@ export function sheetQuantity(foodId, meal) {
   const inStock = stockOf(state.stock, f.id);
   openSheet(`
     <header><h3>${esc(f.name)}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    ${dayNote()}
     ${f.per100.kcal == null ? '<div class="small warn">Les kcal de cet aliment ne sont pas renseignées : complète sa fiche pour un total juste.</div>' : ''}
     <div class="chips" id="portions">
       ${portions.map((p) => `<button type="button" class="chip" data-grams="${p.grams}">${esc(p.name)} · ${fmt(p.grams)} g</button>`).join('')}
@@ -155,6 +157,7 @@ export function sheetQuantity(foodId, meal) {
 export function sheetQuick(meal, entry, preset = '') {
   openSheet(`
     <header><h3>${entry ? 'Modifier' : 'Saisie rapide'}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    ${entry ? '' : dayNote()}
     <label>Description<input type="text" id="ql" value="${esc(entry?.label ?? preset)}" placeholder="Cantine midi, restaurant…" autocomplete="off"></label>
     <div class="grid2">
       <label>Kcal<input type="text" inputmode="decimal" id="qk" value="${entry ? entry.kcal : ''}"></label>
