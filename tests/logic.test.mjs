@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { macrosFor, totals, remaining, parseNumber, shiftDate, searchFoods, validateState, mealOfHour, dayStatus, weekOf, reconcileEntries, addStock, deductStock, stockOf, daysLeft, normalizeBarcode, findByBarcode, mapOffProduct, upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, cleanSavedMeal } from '../js/logic.js';
+import { macrosFor, totals, remaining, parseNumber, shiftDate, searchFoods, validateState, mealOfHour, dayStatus, weekOf, reconcileEntries, addStock, deductStock, stockOf, daysLeft, normalizeBarcode, findByBarcode, mapOffProduct, upsertBody, movingAverage, weekStats, daysSinceMeasure, cleanSavedMeal } from '../js/logic.js';
 
 test('macrosFor : 150 g de poulet à 110 kcal / 23 g prot', () => {
   const m = macrosFor({ kcal: 110, prot: 23 }, 150);
@@ -191,22 +191,6 @@ test('daysSinceMeasure', () => {
   const b = [{ date: '2026-10-24', weight: 82.5, waist: null }, { date: '2026-11-02', weight: 84.5, waist: null }];
   assert.equal(daysSinceMeasure(b, 'weight', '2026-11-05'), 3);
   assert.equal(daysSinceMeasure(b, 'waist', '2026-11-05'), null);
-});
-
-test('suggestMeals : respecte stock, kcal restantes et vise les protéines', () => {
-  const foods = [
-    { id: 'p', name: 'Poulet', per100: { kcal: 110, prot: 23 }, portions: [{ name: 'p', grams: 150 }] },
-    { id: 'f', name: 'Frites', per100: { kcal: 123, prot: 2 }, portions: [{ name: 'p', grams: 200 }] },
-    { id: 'x', name: 'SansKcal', per100: { kcal: null }, portions: [] },
-    { id: 'g', name: 'Gâteau', per100: { kcal: 400, prot: 5 }, portions: [{ name: 'p', grams: 100 }] },
-  ];
-  const stock = [{ id: '1', foodId: 'p', grams: 450 }, { id: '2', foodId: 'f', grams: 1000 }, { id: '3', foodId: 'x', grams: 500 }, { id: '4', foodId: 'g', grams: 50 }];
-  const r = suggestMeals(stock, foods, 600, 40);
-  assert.ok(r.length > 0);
-  assert.ok(r.every((m) => m.kcal <= 600));
-  assert.ok(r.every((m) => m.items.every((i) => i.food.id !== 'x' && i.food.id !== 'g')));
-  assert.equal(r[0].items.length, 2);
-  assert.deepEqual(suggestMeals(stock, foods, 100, 40), []);
 });
 
 test('cleanSavedMeal : renomme, convertit les grammes saisis, garde le format stocké', () => {

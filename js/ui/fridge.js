@@ -1,12 +1,11 @@
 // Écran Frigo : stock, courses, idées de repas.
 import {
-  MACROS, ZONES, addStock, daysLeft, deductStock, macrosFor, mealOfHour, parseNumber, remaining, removeStockLine,
-  searchFoods, stockOf, suggestMeals, todayISO, totals, uid,
+  MACROS, ZONES, addStock, daysLeft, feasibleMeals, macrosFor, parseNumber, remaining, removeStockLine, searchFoods,
+  stockOf, todayISO, totals,
 } from '../logic.js';
-import { $, closeSheet, esc, fmt, openSheet, searchMode, toast, view } from './dom.js';
-import { markNew } from './journal.js';
+import { $, chevIco, closeSheet, esc, fmt, openSheet, searchMode, toast, view } from './dom.js';
 import { render } from './router.js';
-import { foodById, persist, state, zoneOf } from './store.js';
+import { foodById, persist, state } from './store.js';
 
 function dlcPill(dlc) {
   const d = daysLeft(dlc, todayISO());
@@ -37,30 +36,20 @@ export function renderStock() {
     <p class="small muted" style="margin-top:18px">Quand tu ajoutes un repas, la quantité est retirée du stock automatiquement (frigo d'abord, puis placard et congélateur).</p>`;
 }
 
-let ideas = [];
-
+/** Repas enregistrés faisables avec le stock et les kcal restantes. */
 function ideasHTML() {
   const entries = state.entries.filter((e) => e.date === todayISO());
   const left = remaining(state.settings.kcal, entries);
   const protLeft = Math.round(state.settings.prot - totals(entries).prot);
-  ideas = suggestMeals(state.stock, state.foods, left, protLeft);
-  if (!ideas.length) return left < 150 ? '' : '<p class="small muted" style="margin-top:16px">Pas d\'idée de repas : ajoute des aliments avec leurs kcal au stock.</p>';
-  return `<h2>Idées de repas</h2><div class="small muted" style="margin:-2px 6px 4px">Il te reste ${left} kcal et ${Math.max(0, protLeft)} g de protéines aujourd'hui.</div>
-    ${ideas.map((m, i) => `<div class="card" style="margin-top:10px">
-      <div>${m.items.map((c) => `${esc(c.food.name)} ${fmt(c.grams)} g`).join(' + ')}</div>
-      <div class="small muted" style="margin:4px 0 10px">${m.kcal} kcal · ${fmt(m.prot)} g prot</div>
-      <button class="btn block" data-action="idea-add" data-i="${i}">Ajouter à mon journal</button></div>`).join('')}`;
-}
-
-export async function logIdea(i) {
-  const m = ideas[i]; if (!m) return;
-  const meal = mealOfHour(new Date().getHours());
-  for (const c of m.items) {
-    const zone = zoneOf(c.food.id);
-    const d = deductStock(state.stock, c.food.id, c.grams);
-    state.entries.push({ id: uid(), date: todayISO(), meal, foodId: c.food.id, label: c.food.name, grams: c.grams, deducted: d.deducted, zone, ...c.m });
-  }
-  markNew(); await persist(); render(); toast('Ajouté au journal · retiré du stock');
+  if (left < 150 || !state.stock.length) return '';
+  const nMeals = (state.meals || []).length;
+  const ideas = feasibleMeals(state.meals || [], state.foods, state.stock, left, protLeft);
+  const body = ideas.length ? `<div class="list">${ideas.map(({ meal, kcal, prot }) => `
+      <button type="button" class="item" data-action="saved-open" data-from="stock" data-id="${esc(meal.id)}">
+        <span>${esc(meal.name)}<br><span class="sub">${kcal} kcal · ${fmt(prot)} g prot</span></span>${chevIco}
+      </button>`).join('')}</div>`
+    : `<p class="small muted" style="margin:0 6px">${nMeals ? 'Aucun de tes repas enregistrés ne passe avec ton stock et tes kcal restantes.' : 'Enregistre un repas avec ☆ dans le Journal : il apparaîtra ici quand tu auras tout en stock.'}</p>`;
+  return `<h2>Faisable maintenant</h2><div class="small muted" style="margin:-2px 6px 8px">Il te reste ${left} kcal et ${Math.max(0, protLeft)} g de protéines aujourd'hui.</div>${body}`;
 }
 
 const MACRO_LABELS = { kcal: 'Énergie', prot: 'Protéines', carbs: 'Glucides', sugars: 'dont sucres', fat: 'Lipides', fiber: 'Fibres' };

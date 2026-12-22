@@ -1,12 +1,12 @@
 // Écran Journal.
 import {
-  MACROS, MEALS, addStock, dayStatus, deductStock, macrosFor, parseNumber, partialMacros, remaining, removeEntry,
-  shiftWeek, todayISO, totals, weekOf,
+  DAY_START_HOUR, MACROS, MEALS, addStock, dayStatus, deductStock, fmtKg, macrosFor, parseNumber, partialMacros,
+  remaining, removeBodyRow, removeEntry, shiftWeek, todayISO, totals, upsertBody, weekOf,
 } from '../logic.js';
 import { $, chevIco, closeSheet, dateLabel, esc, fmt, openSheet, reduceMotion, svgIco, toast, view } from './dom.js';
 import { cheerHTML } from './motivation.js';
 import { render } from './router.js';
-import { date, foodById, ls, persist, setDate, state } from './store.js';
+import { date, foodById, latestWeight, ls, persist, setDate, state } from './store.js';
 import { syncActive } from './synchro.js';
 
 /** Rappel d'export, repoussable : remplace l'ancien message qui recouvrait la liste des repas. */
@@ -67,6 +67,7 @@ export function renderToday() {
       <button type="button" class="icon-btn" data-action="week-nav" data-dir="1" aria-label="Semaine suivante" ${weekOf(date).includes(todayISO()) ? 'disabled' : ''}>${chevron('M9 6l6 6-6 6')}</button>
     </div>
     <div class="week">${week}</div>
+    ${weighInHTML()}
     ${date === todayISO() ? cheerHTML() : ''}
     ${exportNagHTML()}
     <div class="card hero s-${st}">
@@ -92,7 +93,31 @@ export function renderToday() {
     ${meals}
     <button class="fab" data-action="add" aria-label="Ajouter un aliment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
   bindWeekSwipe();
+  $('#weigh-in')?.addEventListener('submit', (e) => { e.preventDefault(); saveWeighIn(); });
   animateHero(left, C, ringTarget);
+}
+
+/** Pesée du matin, tant que celle d'aujourd'hui n'est pas notée. */
+function weighInHTML() {
+  if (date !== todayISO() || new Date().getHours() < DAY_START_HOUR || state.body.some((b) => b.date === date && b.weight != null)) return '';
+  const last = latestWeight();
+  return `<form class="weigh-in" id="weigh-in">
+    <label for="wi">Poids ce matin</label>
+    <input type="text" inputmode="decimal" id="wi" placeholder="${last == null ? 'kg' : fmtKg(last)}" autocomplete="off" aria-describedby="wi-err">
+    <button type="button" class="btn" data-action="weigh-in">Noter</button>
+    <div id="wi-err" class="small" role="alert"></div></form>`;
+}
+
+export async function saveWeighIn() {
+  const w = parseNumber($('#wi').value), today = todayISO();
+  if (w == null || Number.isNaN(w)) { $('#wi-err').textContent = 'Indique ton poids en kg, par exemple 79,4.'; return; }
+  if (w < 30 || w > 300) { $('#wi-err').textContent = 'Valeur peu plausible : vérifie la saisie.'; return; }
+  const row = upsertBody(state.body, { date: today, weight: w });
+  await persist(); render();
+  toast(`${fmtKg(w)} kg noté`, 'success', async () => {
+    if (row.waist == null) removeBodyRow(state, row.id); else row.weight = null;
+    await persist(); render();
+  });
 }
 
 const chevron = (d) => svgIco(`<path d="${d}"/>`, 20);

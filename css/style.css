@@ -115,6 +115,15 @@ label { display: flex; flex-direction: column; gap: 7px; font-size: 13px; color:
 .day.s-low i, .day.s-high i { background: var(--warn); animation: pop .4s .2s both; }
 .day.s-over i { background: var(--danger); animation: pop .4s .2s both; }
 
+/* ===== Pesée du matin ===== */
+.weigh-in { display: grid; grid-template-columns: 1fr 92px auto; align-items: center; gap: 0 10px; margin-top: 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.weigh-in label { font-size: 15px; font-weight: 600; color: var(--text); }
+.weigh-in input { min-height: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.weigh-in .btn { min-height: 44px; padding: 0 16px; }
+.weigh-in #wi-err { grid-column: 1 / -1; color: var(--danger); }
+.weigh-in #wi-err:not(:empty) { padding: 8px 0 4px; }
+[hidden] { display: none !important; }
+
 /* ===== Carte du jour ===== */
 .hero { --ring: var(--accent); position: relative; overflow: hidden; margin-top: 16px; background: linear-gradient(160deg, color-mix(in srgb, var(--ring) 16%, var(--card)), var(--card) 70%); }
 .hero.s-low, .hero.s-high { --ring: var(--warn); } .hero.s-over { --ring: var(--danger); }

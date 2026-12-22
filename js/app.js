@@ -5,8 +5,8 @@ import { askPersistent, loadState } from './store.js';
 import { copyPrevious, sheetAdd, sheetCategory, sheetQuantity, sheetQuick } from './ui/add.js';
 import { $, closeSheet, dateLabel, sheet, toast } from './ui/dom.js';
 import { seedCleanable, setFoodsView, sheetFood } from './ui/foods.js';
-import { logIdea, sheetCourses, sheetStockItem } from './ui/fridge.js';
-import { sheetEntryMenu } from './ui/journal.js';
+import { sheetCourses, sheetStockItem } from './ui/fridge.js';
+import { saveWeighIn, sheetEntryMenu } from './ui/journal.js';
 import { sheetMealEdit, sheetSaveMeal, sheetSavedMeal, sheetSavedMeals } from './ui/meals.js';
 import { checkProgress, markDayAnnounced } from './ui/motivation.js';
 import { openWizard } from './ui/profile.js';
@@ -40,13 +40,14 @@ document.addEventListener('click', (e) => {
     'food-edit': () => sheetFood(id),
     export: onExport,
     'body-edit': () => sheetBody(id),
-    'idea-add': () => logIdea(Number(el.dataset.i)),
+    'weigh-in': () => saveWeighIn(),
     goal: sheetGoal,
     trophy: () => sheetTrophy(id),
     wizard: () => openWizard(),
     'save-meal': () => sheetSaveMeal(el.dataset.meal),
     'saved-meals': () => sheetSavedMeals(meal),
-    'saved-open': () => sheetSavedMeal(id, meal),
+    // Depuis le Frigo, « faisable maintenant » vise toujours aujourd'hui.
+    'saved-open': () => { if (el.dataset.from === 'stock') setDate(todayISO()); sheetSavedMeal(id, meal); },
     'foods-view': () => { setFoodsView(el.dataset.v); render(); },
     'meal-new': () => sheetMealEdit(null),
     'meal-edit': () => sheetMealEdit(id, el.dataset.from === 'add' ? meal : null),
