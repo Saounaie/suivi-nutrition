@@ -35,7 +35,7 @@ document.addEventListener('click', (e) => {
     'quick-edit': () => sheetQuick(null, state.entries.find((x) => x.id === id)),
     'entry-menu': () => sheetEntryMenu(id),
     'food-new': () => sheetFood(null),
-    'food-new-from-add': () => sheetFood(null, meal),
+    'food-new-from-add': () => sheetFood(null, meal, null, { name: el.dataset.name || '' }),
     'food-edit': () => sheetFood(id),
     export: onExport,
     'body-edit': () => sheetBody(id),

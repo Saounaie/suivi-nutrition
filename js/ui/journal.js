@@ -3,7 +3,7 @@ import {
   MACROS, MEALS, addStock, dayStatus, deductStock, macrosFor, parseNumber, partialMacros, remaining, removeEntry,
   todayISO, totals, weekOf,
 } from '../logic.js';
-import { $, closeSheet, dateLabel, esc, fmt, openSheet, reduceMotion, toast, view } from './dom.js';
+import { $, chevIco, closeSheet, dateLabel, esc, fmt, openSheet, reduceMotion, toast, view } from './dom.js';
 import { cheerHTML } from './motivation.js';
 import { render } from './router.js';
 import { date, foodById, ls, persist, state } from './store.js';
@@ -24,7 +24,6 @@ export function renderToday() {
   const left = remaining(state.settings.kcal, entries);
   const pct = Math.min(100, Math.round((t.kcal / state.settings.kcal) * 100));
   const plusIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-  const chev = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   const meals = MEALS.map((m) => {
     const list = entries.filter((e) => e.meal === m.id);
     const mt = totals(list);
@@ -34,7 +33,7 @@ export function renderToday() {
         ${list.map((e) => `
           <button type="button" class="item ${e.id === lastAddedId ? 'new' : ''}" data-action="entry-menu" data-id="${esc(e.id)}">
             <span>${esc(e.label)}<br><span class="sub">${e.grams ? fmt(e.grams) + ' g · ' : ''}${e.kcal} kcal · ${fmt(e.prot)} g prot</span></span>
-            ${chev}
+            ${chevIco}
           </button>`).join('')}
         <button type="button" class="item add-row" data-action="add" data-meal="${m.id}">${plusIcon}<span>${list.length ? 'Ajouter' : 'Ajouter un aliment'}</span></button>
       </div>`;

@@ -4,7 +4,7 @@ import {
 } from '../logic.js';
 import { sfx } from '../sound.js';
 import { addFoodEntry } from './add.js';
-import { $, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet, toast, view } from './dom.js';
+import { $, chevIco, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet, toast, view } from './dom.js';
 import { foodsSeg } from './foods.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
@@ -20,7 +20,7 @@ export function renderSavedMeals() {
     ${list.length ? `<div class="list">${list.map((m) => { const t = savedMealTotals(m); return `
       <button type="button" class="item" data-action="meal-edit" data-id="${esc(m.id)}">
         <span>${esc(m.name)}<br><span class="sub">${m.items.map((i) => `${esc(foodById(i.foodId)?.name ?? 'aliment supprimé')} ${fmt(i.grams)} g`).join(' · ')}<br>${t.kcal} kcal · ${fmt(t.prot)} g prot</span></span>
-        <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        ${chevIco}
       </button>`; }).join('')}</div>`
       : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche ☆ à côté d\'un repas dans le Journal.</div>'}`;
 }
