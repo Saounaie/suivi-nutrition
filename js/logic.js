@@ -472,3 +472,19 @@ export function removeEntry(state, id) {
     },
   };
 }
+
+export const removeBodyRow = (state, id) => removeFrom(state, 'body', id);
+
+/** Corrige une mesure (null vide le champ). Refuse de vider les deux ; renvoie true si enregistré. */
+export function editBody(body, id, { weight, waist }) {
+  const b = body.find((x) => x.id === id);
+  if (!b || (weight == null && waist == null)) return false;
+  b.weight = weight;
+  b.waist = waist;
+  return true;
+}
+
+/** Vrai si une saisie rapide n'a ni glucides ni lipides : les totaux de ces deux macros sont alors incomplets. */
+export function partialMacros(entries) {
+  return entries.some((e) => !e.foodId && e.kcal > 0 && !e.carbs && !e.fat);
+}
