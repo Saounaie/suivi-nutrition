@@ -48,7 +48,7 @@ function ideasHTML() {
       <button type="button" class="item" data-action="saved-open" data-from="stock" data-id="${esc(meal.id)}">
         <span>${esc(meal.name)}<br><span class="sub">${kcal} kcal · ${fmt(prot)} g prot</span></span>${chevIco}
       </button>`).join('')}</div>`
-    : `<p class="small muted" style="margin:0 6px">${nMeals ? 'Aucun de tes repas enregistrés ne passe avec ton stock et tes kcal restantes.' : 'Enregistre un repas avec ☆ dans le Journal : il apparaîtra ici quand tu auras tout en stock.'}</p>`;
+    : `<p class="small muted" style="margin:0 6px">${nMeals ? 'Aucun de tes repas enregistrés ne passe avec ton stock et tes kcal restantes.' : 'Enregistre un repas avec l’étoile dans le Journal : il apparaîtra ici quand tu auras tout en stock.'}</p>`;
   return `<h2>Faisable maintenant</h2><div class="small muted" style="margin:-2px 6px 8px">Il te reste ${left} kcal et ${Math.max(0, protLeft)} g de protéines aujourd'hui.</div>${body}`;
 }
 
@@ -75,10 +75,8 @@ export function sheetStockItem(id) {
       <label>Emplacement<select id="sz">${ZONES.map((z) => `<option value="${z.id}" ${z.id === x.zone ? 'selected' : ''}>${z.label}</option>`).join('')}</select></label>
     </div>
     <label>DLC (facultatif)<input type="date" id="sd" value="${x.dlc || ''}"></label>
-    <details class="macros-box">
-      <summary>Valeurs nutritionnelles</summary>
-      <div id="smac"></div>
-    </details>
+    <h2>Valeurs nutritionnelles</h2>
+    <div class="macros-box" id="smac"></div>
     <div id="serr" class="small" style="color:var(--danger)"></div>
     <button class="btn primary block" id="save">Enregistrer</button>
     <button class="btn danger block" id="del">Retirer du stock</button>`);

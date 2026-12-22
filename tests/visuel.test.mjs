@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { foodCategory, mapOffProduct, offImageURL, validateState } from '../js/logic.js';
+
+test('catégorie devinée d\'après le nom', () => {
+  const cases = { '6 Oeufs frais plein air': 'oeuf', 'Filets de poulet': 'viande', 'Pommes frites': 'patate', 'Volvic Juicy Fraise': 'boisson',
+    'Lait demi-écremé': 'laitier', 'Pâtes Torsades': 'feculent', 'Tomato ketchup': 'sauce', 'Nuggets de poulet x10': 'plat', 'Truc inconnu': 'autre', 'Eau de source': 'boisson', 'Veau': 'viande' };
+  for (const [name, cat] of Object.entries(cases)) assert.equal(foodCategory(name), cat, name);
+});
+
+test('seules les images Open Food Facts en https sont gardées', () => {
+  const ok = 'https://images.openfoodfacts.org/images/products/1/front.200.jpg';
+  assert.equal(offImageURL(ok), ok);
+  for (const bad of ['http://images.openfoodfacts.org/a.jpg', 'https://evil.example/a.jpg', 'https://images.openfoodfacts.org/a.jpg" onerror="x', null, 3]) assert.equal(offImageURL(bad), '');
+});
+
+test('le scan garde la photo du produit', () => {
+  const url = 'https://images.openfoodfacts.org/images/products/1/front.200.jpg';
+  const json = { product: { product_name: 'X', image_front_small_url: url, nutriments: { proteins_100g: 1 } } };
+  assert.equal(mapOffProduct(json, '12345678').image, url);
+});
+
+test('la photo survit à un export puis import ; non cherchée reste distincte de « aucune »', () => {
+  const url = 'https://images.openfoodfacts.org/images/products/1/front.200.jpg';
+  const food = (id, extra) => ({ id, name: id, per100: {}, portions: [], ...extra });
+  const [a, b, c] = validateState({ v: 1, foods: [food('a', { image: url }), food('b', { image: '' }), food('c')], entries: [] }).foods;
+  assert.equal(a.image, url);
+  assert.equal(b.image, '');
+  assert.equal('image' in c, false);
+});

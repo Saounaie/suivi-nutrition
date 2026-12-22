@@ -10,7 +10,7 @@ import { markNew } from './journal.js';
 import { render } from './router.js';
 import { date, dayNote, foodById, persist, state } from './store.js';
 
-/** Liste des repas enregistrés (⭐), modifiables. */
+/** Liste des repas enregistrés (), modifiables. */
 export function renderSavedMeals() {
   const list = state.meals || [];
   view.innerHTML = `
@@ -22,7 +22,7 @@ export function renderSavedMeals() {
         <span>${esc(m.name)}<br><span class="sub">${m.items.map((i) => `${esc(foodById(i.foodId)?.name ?? 'aliment supprimé')} ${fmt(i.grams)} g`).join(' · ')}<br>${t.kcal} kcal · ${fmt(t.prot)} g prot</span></span>
         ${chevIco}
       </button>`; }).join('')}</div>`
-      : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche ☆ à côté d\'un repas dans le Journal.</div>'}`;
+      : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche l’étoile à côté d\'un repas dans le Journal.</div>'}`;
 }
 
 function savedMealTotals(m) {
@@ -44,7 +44,7 @@ export function sheetSaveMeal(mealId) {
     const name = $('#mn').value.trim();
     if (!name) { $('#merr').textContent = 'Donne un nom à ce repas.'; return; }
     state.meals.push({ id: uid(), name: name.slice(0, 60), items: items.map((e) => ({ foodId: e.foodId, grams: e.grams })) });
-    await persist(); closeSheet(); render(); toast('Repas enregistré ⭐');
+    await persist(); closeSheet(); render(); toast('Repas enregistré');
   });
 }
 
@@ -56,7 +56,7 @@ export function sheetSavedMeals(meal) {
       <button type="button" class="item" data-action="saved-open" data-id="${esc(m.id)}" data-meal="${meal}">
         <span>${esc(m.name)}<br><span class="sub">${m.items.length} aliment${m.items.length > 1 ? 's' : ''} · ${t.kcal} kcal · ${fmt(t.prot)} g prot</span></span>
       </button>`; }).join('')}</div>`
-      : '<div class="card muted">Aucun repas enregistré. Dans le Journal, touche ☆ à côté d\'un repas pour l\'enregistrer, puis ajoute-le en un geste.</div>'}`);
+      : '<div class="card muted">Aucun repas enregistré. Dans le Journal, touche l’étoile à côté d\'un repas pour l\'enregistrer, puis ajoute-le en un geste.</div>'}`);
 }
 
 export function sheetSavedMeal(id, meal) {
@@ -151,7 +151,7 @@ export function sheetMealEdit(id, fromMeal) {
     else state.meals.push({ ...r.meal, id: uid() });
     await persist(); render();
     if (fromMeal) sheetSavedMeal(orig.id, fromMeal); else closeSheet();
-    toast(orig ? 'Repas modifié' : 'Repas enregistré ⭐');
+    toast(orig ? 'Repas modifié' : 'Repas enregistré');
   });
   $('#me-del')?.addEventListener('click', async () => {
     const r = removeSavedMeal(state, orig.id); if (!r) return;

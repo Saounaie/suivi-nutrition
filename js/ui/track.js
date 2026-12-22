@@ -4,7 +4,7 @@ import {
   upsertBody, weekOf, weekStats,
 } from '../logic.js';
 import { TROPHIES, TROPHY_GROUPS, computeStats, goalEta, goalKey, levelOf, trophyProgress, weekRecap } from '../motivation.js';
-import { $, closeSheet, esc, fmt, openSheet, toast, view } from './dom.js';
+import { $, chevIco, closeSheet, esc, fmt, openSheet, svgIco, toast, view } from './dom.js';
 import { msg } from './motivation.js';
 import { render } from './router.js';
 import { ls, persist, state } from './store.js';
@@ -85,11 +85,10 @@ const unlockedIds = () => TROPHIES.filter((t) => t.id in (state.trophies || {}))
 
 function levelHTML() {
   const n = unlockedIds().length, lv = levelOf(n);
-  return `<div class="card level" style="margin-top:14px">
-    <div class="row between"><div><span class="small muted">Ton niveau</span><b class="lv-name">${esc(lv.name)}</b></div><span class="lv-rank">${lv.rank}</span></div>
-    <div class="bar"><i style="width:${Math.round(lv.pct * 100)}%"></i></div>
-    <div class="small muted">${n} / ${TROPHIES.length} trophées${lv.next ? ` · encore ${lv.next.need} pour « ${esc(lv.next.name)} »` : ' · niveau maximum atteint'}</div>
-  </div>`;
+  return `<button type="button" class="card level" data-action="trophies-toggle" aria-expanded="${showAllTrophies}">
+    <span class="grow"><span class="small muted">Niveau</span><b class="lv-name">${esc(lv.name)}</b>
+      <span class="small muted">${n} trophées sur ${TROPHIES.length}${lv.next ? ` · encore ${lv.next.need} pour « ${esc(lv.next.name)} »` : ' · niveau maximum atteint'}</span></span>${chevIco}
+  </button>`;
 }
 
 function goalHTML(st) {
@@ -108,24 +107,29 @@ function goalHTML(st) {
     <div class="bar goal"><i style="width:${pct}%"></i></div>
     <div>${esc(text)}</div>
     <div class="small muted">Poids actuel (moyenne 7 jours) : ${fmt(st.curAvg)} kg${left > 0 ? ` · reste ${fmt(left)} kg` : ''}</div>
-    ${etaTxt ? `<div class="eta">🗓️ ${etaTxt}</div>` : ''}
+    ${etaTxt ? `<div class="eta">${etaTxt}</div>` : ''}
     ${edit}</div>`;
 }
 
-function recapHTML() {
+function weekHTML(ws) {
   const today = todayISO(), r = weekRecap(state, today);
-  const lines = r.days ? [
-    `<li><b>${r.protDays}</b> ${r.protDays > 1 ? 'jours' : 'jour'} avec l'objectif de protéines atteint</li>`,
-    r.trend != null ? `<li>Poids (moyenne) : <b class="${r.trend <= 0 ? 'down' : 'up'}">${r.trend > 0 ? '+' : ''}${fmt(r.trend)} kg</b> en 7 jours</li>` : '',
-  ].join('') : '';
-  return `<h2>Ta semaine</h2><div class="card"><p class="recap-msg">${esc(msg(r.key, `${weekOf(today)[0]}:${r.key}`))}</p>${lines ? `<ul class="recap">${lines}</ul>` : ''}</div>`;
+  const line = (label, value) => `<div class="item"><span>${label}</span><b>${value}</b></div>`;
+  return `<h2>Ces 7 derniers jours</h2><div class="list">
+    ${line('Jours saisis', `${ws.days} sur 7`)}
+    ${line('Jours dans le budget', ws.days ? `${ws.ok} sur ${ws.days}` : '—')}
+    ${line('Calories par jour', ws.days ? ws.kcal : '—')}
+    ${line(`Protéines par jour <span class="sub">(objectif ${state.settings.prot} g)</span>`, ws.days ? fmt(ws.prot) + ' g' : '—')}
+    ${r.days ? line('Jours à l\'objectif protéines', r.protDays) : ''}
+    <p class="recap-msg">${esc(msg(r.key, `${weekOf(today)[0]}:${r.key}`))}</p></div>`;
 }
 
-function trophyCard(t, st) {
+const tick = (done) => `<span class="tick ${done ? 'on' : ''}">${done ? svgIco('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18) : ''}</span>`;
+
+function trophyRow(t, st) {
   const done = t.id in (state.trophies || {}), p = trophyProgress(t, st);
-  return `<button type="button" class="trophy ${done ? 'done' : 'locked'}" data-action="trophy" data-id="${t.id}">
-      <span class="t-ico">${t.icon}</span><span class="t-name">${esc(t.name)}</span>
-      ${done ? '<span class="t-ok">Débloqué</span>' : `<div class="bar"><i style="width:${Math.round((p.value / p.target) * 100)}%"></i></div>`}</button>`;
+  return `<button type="button" class="item trophy" data-action="trophy" data-id="${t.id}">
+      ${tick(done)}<span class="grow">${esc(t.name)}<br><span class="sub">${esc(t.desc)}</span></span>
+      <span class="small muted">${done ? 'Obtenu' : `${fmt(p.value)} / ${fmt(t.target)}`}</span></button>`;
 }
 
 /** Les trophées : les 3 plus proches d'être débloqués par défaut, la vitrine complète sur demande. */
@@ -134,9 +138,10 @@ function trophiesHTML(st) {
   const soon = TROPHIES.filter((t) => !(t.id in have) && !(t.id.startsWith('goal') && !state.settings.goalWeight))
     .map((t) => ({ t, r: trophyProgress(t, st).value / t.target }))
     .sort((a, b) => b.r - a.r).slice(0, 3).map((x) => x.t);
-  const toggle = `<button class="btn block" style="margin-top:12px" data-action="trophies-toggle">${showAllTrophies ? 'Réduire' : `Voir tous les trophées (${unlockedIds().length} / ${TROPHIES.length})`}</button>`;
-  if (!showAllTrophies) return `<h2 id="trophies-top">Prochains trophées</h2><div class="trophies">${soon.map((t) => trophyCard(t, st)).join('') || '<div class="card muted" style="grid-column:1/-1">Tous les trophées sont débloqués. Bravo !</div>'}</div>${toggle}`;
-  return `<span id="trophies-top"></span>${TROPHY_GROUPS.map((g) => `<h2>${g.label}</h2><div class="trophies">${TROPHIES.filter((t) => t.group === g.id).map((t) => trophyCard(t, st)).join('')}</div>`).join('')}${toggle}`;
+  const toggle = `<button class="btn block" data-action="trophies-toggle">${showAllTrophies ? 'Réduire' : `Voir tous les trophées (${unlockedIds().length} / ${TROPHIES.length})`}</button>`;
+  const list = (ts) => `<div class="list">${ts.map((t) => trophyRow(t, st)).join('')}</div>`;
+  if (!showAllTrophies) return `<h2 id="trophies-top">Prochains trophées</h2>${soon.length ? list(soon) : '<div class="card muted">Tous les trophées sont débloqués. Bravo !</div>'}${toggle}`;
+  return `<span id="trophies-top"></span>${TROPHY_GROUPS.map((g) => `<h2>${g.label}</h2>${list(TROPHIES.filter((t) => t.group === g.id))}`).join('')}${toggle}`;
 }
 
 export function sheetTrophy(id) {
@@ -145,7 +150,7 @@ export function sheetTrophy(id) {
   const needGoal = id.startsWith('goal') && !state.settings.goalWeight;
   openSheet(`
     <header><h3>${esc(t.name)}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
-    <div class="trophy-big ${at ? '' : 'locked'}">${t.icon}</div>
+    <div class="trophy-big">${tick(!!at)}</div>
     <p style="text-align:center;margin:0">${esc(t.desc)}</p>
     ${at ? `<p class="small down" style="text-align:center;margin:0">Débloqué le ${new Date(at + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>`
       : `<div class="bar"><i style="width:${Math.round((p.value / p.target) * 100)}%"></i></div>
@@ -207,6 +212,30 @@ export function sheetGoal() {
   });
 }
 
+/** Saisie d'une mesure, pour aujourd'hui ou un jour passé. */
+export function sheetMeasure() {
+  const today = todayISO();
+  const todayRow = state.body.find((b) => b.date === today);
+  const val = (n) => (n == null ? '' : String(n).replace('.', ','));
+  openSheet(`
+    <header><h3>Nouvelle mesure</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    <label>Date<input type="date" id="b-date" value="${today}" max="${today}"></label>
+    <div class="grid2">
+      <label>Poids (kg)<input type="text" inputmode="decimal" id="b-w" value="${val(todayRow?.weight)}" placeholder="84,5"></label>
+      <label>Tour de taille (cm)<input type="text" inputmode="decimal" id="b-t" value="${val(todayRow?.waist)}" placeholder="95"></label>
+    </div>
+    <div class="small muted">Pèse-toi le matin, après les toilettes, avant de manger, dans la même tenue.</div>
+    <div id="b-err" class="small" style="color:var(--danger)"></div>
+    <button class="btn primary block" id="b-save">Enregistrer</button>`);
+  $('#b-save').addEventListener('click', async () => {
+    const date = $('#b-date').value || today, w = parseNumber($('#b-w').value), t = parseNumber($('#b-t').value);
+    if (Number.isNaN(w) || Number.isNaN(t) || (w == null && t == null)) { $('#b-err').textContent = 'Indique un poids ou un tour de taille (nombre).'; return; }
+    if ((w != null && (w < 30 || w > 300)) || (t != null && (t < 40 || t > 200))) { $('#b-err').textContent = 'Valeur peu plausible : vérifie la saisie.'; return; }
+    upsertBody(state.body, { date, weight: w, waist: t });
+    await persist(); closeSheet(); render(); toast('Mesure enregistrée');
+  });
+}
+
 export function renderTrack() {
   const today = todayISO();
   const st = computeStats(state, today);
@@ -216,51 +245,30 @@ export function renderTrack() {
   const delta = (a, b) => (a == null || b == null ? '' : `<span class="${a - b <= 0 ? 'down' : 'up'}">${a - b > 0 ? '+' : ''}${fmtKg(a - b)} kg</span>`);
   const ws = weekStats(state.entries, today, state.settings.kcal);
   const waistAge = daysSinceMeasure(state.body, 'waist', today);
-  const todayRow = state.body.find((b) => b.date === today);
   const recent = [...state.body].reverse().slice(0, 10);
+  const stat = (label, value) => `<div class="stat"><span class="small muted">${label}</span><b>${value}</b></div>`;
   view.innerHTML = `
     <h1>Suivi</h1>
     ${(waistAge == null || waistAge >= 7) && Date.now() >= (ls.get('waistNagUntil') || 0) ? `<div class="waist-nag"><span>${waistAge == null ? 'Aucun tour de taille noté.' : `Dernier tour de taille il y a ${waistAge} jours.`} Mesure-le au nombril et prends ta photo de la semaine.</span><button class="icon-btn" data-action="waist-later">Plus tard</button></div>` : ''}
-    ${levelHTML()}
-    <h2>Mesure</h2>
-    <div class="card stack">
-      <label>Date<input type="date" id="b-date" value="${today}" max="${today}"></label>
-      <div class="grid2">
-        <label>Poids (kg)<input type="text" inputmode="decimal" id="b-w" value="${todayRow?.weight != null ? String(todayRow.weight).replace('.', ',') : ''}" placeholder="84,5"></label>
-        <label>Tour de taille (cm)<input type="text" inputmode="decimal" id="b-t" value="${todayRow?.waist != null ? String(todayRow.waist).replace('.', ',') : ''}" placeholder="95"></label>
-      </div>
-      <div class="small muted">Pèse-toi le matin, après les toilettes, avant de manger, dans la même tenue.</div>
-      <div id="b-err" class="small" style="color:var(--danger)"></div>
-      <button class="btn primary block" id="b-save">Enregistrer</button>
+    <div class="stats">
+      ${stat('Poids moyen (7 j)', st.curAvg != null ? fmt(st.curAvg) + ' kg' : '—')}
+      ${stat('Sur 7 jours', last && ago7 && ago7 !== last ? delta(last.value, ago7.value) : '—')}
+      ${stat('Dernier poids', last ? fmtKg(last.value) + ' kg' : '—')}
+      ${stat('Depuis la 1re pesée', last && first && last !== first ? delta(last.value, first.value) : '—')}
     </div>
     <h2>Courbe de poids</h2>
     <div class="card">
-      <div class="chips" style="margin-bottom:8px">${[[30, '30 j'], [90, '90 j'], [0, 'Tout']].map(([d, l]) => `<button type="button" class="chip ${chartDays === d ? 'on' : ''}" data-action="chart-range" data-days="${d}">${l}</button>`).join('')}</div>
+      <div class="chips center" style="margin-bottom:8px">${[[30, '30 j'], [90, '90 j'], [0, 'Tout']].map(([d, l]) => `<button type="button" class="chip ${chartDays === d ? 'on' : ''}" data-action="chart-range" data-days="${d}">${l}</button>`).join('')}</div>
       ${chartSVG(weights, state.settings.goalWeight)}<div class="small muted">Points : pesées · trait : moyenne sur 7 jours${state.settings.goalWeight ? ' · pointillés : objectif' : ''}. Touche ou glisse sur la courbe pour voir le poids d'un jour.</div></div>
     ${goalHTML(st)}
-    <h2>Bilan</h2>
-    <div class="stats">
-      <div class="stat"><span class="small muted">Dernier poids</span><b>${last ? fmtKg(last.value) + ' kg' : '—'}</b></div>
-      <div class="stat"><span class="small muted">Depuis la 1re pesée</span><b>${last && first && last !== first ? delta(last.value, first.value) : '—'}</b></div>
-      <div class="stat"><span class="small muted">Sur 7 jours</span><b>${last && ago7 && ago7 !== last ? delta(last.value, ago7.value) : '—'}</b></div>
-      <div class="stat"><span class="small muted">Jours saisis (7 j)</span><b>${ws.days} / 7</b></div>
-      <div class="stat"><span class="small muted">Jours dans le budget (7 j)</span><b>${ws.days ? `${ws.ok} / ${ws.days}` : '—'}</b></div>
-      <div class="stat"><span class="small muted">Moyenne kcal (7 j)</span><b>${ws.days ? ws.kcal : '—'}</b></div>
-      <div class="stat"><span class="small muted">Moyenne protéines (7 j)</span><b>${ws.days ? fmt(ws.prot) + ' g' : '—'}</b></div>
-    </div>
-    ${recapHTML()}
-    ${trophiesHTML(st)}
-    ${recent.length ? `<h2>Dernières mesures</h2><div class="list">${recent.map((b) => `
+    ${weekHTML(ws)}
+    <div class="h2-row"><h2>Mesures</h2><button type="button" class="icon-btn" data-action="body-new">Ajouter</button></div>
+    ${recent.length ? `<div class="list">${recent.map((b) => `
       <button type="button" class="item" data-action="body-edit" data-id="${esc(b.id)}">
         <span>${new Date(b.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
         <span class="muted">${b.weight != null ? fmtKg(b.weight) + ' kg' : ''}${b.weight != null && b.waist != null ? ' · ' : ''}${b.waist != null ? fmtKg(b.waist) + ' cm' : ''}</span>
-      </button>`).join('')}</div><p class="small muted">Touche une ligne pour la corriger ou la supprimer.</p>` : ''}`;
-  $('#b-save').addEventListener('click', async () => {
-    const date = $('#b-date').value || today, w = parseNumber($('#b-w').value), t = parseNumber($('#b-t').value);
-    if (Number.isNaN(w) || Number.isNaN(t) || (w == null && t == null)) { $('#b-err').textContent = 'Indique un poids ou un tour de taille (nombre).'; return; }
-    if ((w != null && (w < 30 || w > 300)) || (t != null && (t < 40 || t > 200))) { $('#b-err').textContent = 'Valeur peu plausible : vérifie la saisie.'; return; }
-    upsertBody(state.body, { date, weight: w, waist: t });
-    await persist(); render(); toast('Mesure enregistrée');
-  });
+      </button>`).join('')}</div><p class="small muted">Touche une ligne pour la corriger ou la supprimer.</p>` : '<div class="card muted small">Aucune mesure pour l\'instant.</div>'}
+    ${levelHTML()}
+    ${trophiesHTML(st)}`;
   bindChart(weights);
 }

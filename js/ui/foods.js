@@ -17,7 +17,7 @@ export const seedCleanable = () => state.foods.filter((f) => isSeedFood(f)
 
 export const foodsSeg = () => `<div class="seg" style="margin-top:14px">
     <button type="button" data-action="foods-view" data-v="foods" class="${foodsView === 'foods' ? 'on' : ''}">Aliments</button>
-    <button type="button" data-action="foods-view" data-v="meals" class="${foodsView === 'meals' ? 'on' : ''}">⭐ Mes repas</button></div>`;
+    <button type="button" data-action="foods-view" data-v="meals" class="${foodsView === 'meals' ? 'on' : ''}">Mes repas</button></div>`;
 
 export function renderFoods() {
   if (foodsView === 'meals') { renderSavedMeals(); return; }

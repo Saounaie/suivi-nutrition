@@ -6,6 +6,7 @@ import { $, closeSheet, esc, fmt, openSheet, searchMode, sheet, svgIco, toast } 
 import { markNew } from './journal.js';
 import { render } from './router.js';
 import { date, dayNote, foodById, persist, state, zoneOf } from './store.js';
+import { thumbHTML } from './thumb.js';
 
 const CATS = [
   { id: 'stock', label: 'Dans mon stock', ico: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 10h14M8.5 6.5v1.5M8.5 13v2.5"/>' },
@@ -112,31 +113,49 @@ export async function copyPrevious(meal) {
 
 export function sheetQuantity(foodId, meal) {
   const f = foodById(foodId);
-  const portions = f.portions.length ? f.portions : [];
+  const portions = f.portions;
   const inStock = stockOf(state.stock, f.id);
+  const last = lastGrams(state.entries, f.id);
+  const start = last ?? portions[0]?.grams ?? 100;
+  const mealName = MEALS.find((m) => m.id === meal).label.toLowerCase();
+  const chip = (grams, label) => `<button type="button" class="chip" data-grams="${grams}">${label}</button>`;
   openSheet(`
-    <header><h3>${esc(f.name)}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    <header><h3>Quantité</h3><button class="icon-btn" data-action="close">Fermer</button></header>
     ${dayNote()}
+    <div class="food-hero">${thumbHTML(f, 'xl')}<b>${esc(f.name)}</b><span class="small muted">${f.brand ? `${esc(f.brand)} · ` : ''}${fmt(f.per100.kcal)} kcal /100 g</span></div>
     ${f.per100.kcal == null ? '<div class="small warn">Les kcal de cet aliment ne sont pas renseignées : complète sa fiche pour un total juste.</div>' : ''}
-    <div class="chips" id="portions">
-      ${portions.map((p) => `<button type="button" class="chip" data-grams="${p.grams}">${esc(p.name)} · ${fmt(p.grams)} g</button>`).join('')}
+    <div class="card stack">
+      <div class="qty-row">
+        <button type="button" data-step="-10" aria-label="Moins 10 g">−</button>
+        <label><input type="text" inputmode="decimal" id="qty" value="${String(start).replace('.', ',')}" autocomplete="off">grammes</label>
+        <button type="button" data-step="10" aria-label="Plus 10 g">+</button>
+      </div>
+      <div class="chips center" id="portions">
+        ${chip(Math.round(start * 5) / 10, '½')}
+        ${last != null ? chip(last, 'Dernière fois') : ''}
+        ${portions.map((p) => chip(p.grams, `${esc(p.name)} · ${fmt(p.grams)} g`)).join('')}
+      </div>
     </div>
-    <label>Quantité (g)<input type="text" inputmode="decimal" id="qty" value="${lastGrams(state.entries, f.id) ?? (portions[0] ? portions[0].grams : 100)}" autocomplete="off"></label>
-    ${lastGrams(state.entries, f.id) != null ? '<div class="small muted" style="margin-top:-6px">Ta dernière quantité est pré-remplie.</div>' : ''}
-    <div class="row between"><b id="preview"></b></div>
-    ${inStock > 0 ? `<label style="flex-direction:row;align-items:center;gap:10px;color:var(--text);font-size:15px"><input type="checkbox" id="ded" checked style="width:22px;min-height:22px">Retirer du stock <span class="muted">(${fmt(inStock)} g disponibles)</span></label>` : ''}
-    <button class="btn primary block" id="confirm">Ajouter</button>`);
+    <div class="mcs four" id="preview" role="status"></div>
+    ${inStock > 0 ? `<label class="check"><input type="checkbox" id="ded" checked>Retirer du stock <span class="muted">(${fmt(inStock)} g disponibles)</span></label>` : ''}
+    <button class="btn primary block" id="confirm">Ajouter : ${mealName}</button>`);
   const qty = $('#qty'), prev = $('#preview');
   const upd = () => {
     const g = parseNumber(qty.value);
-    if (!(g > 0)) { prev.textContent = 'Quantité invalide'; return null; }
+    if (!(g > 0)) { prev.innerHTML = '<div class="small warn">Quantité invalide</div>'; return null; }
     const m = macrosFor(f.per100, g);
-    prev.textContent = `${m.kcal} kcal · ${fmt(m.prot)} g prot`;
+    const tile = (cls, name, key, unit) => `<div class="mc ${cls}"><span>${name}</span><b>${f.per100[key] == null ? '?' : fmt(m[key]) + unit}</b></div>`;
+    prev.innerHTML = tile('kc', 'Kcal', 'kcal', '') + tile('prot', 'Protéines', 'prot', ' g') + tile('carb', 'Glucides', 'carbs', ' g') + tile('fat', 'Lipides', 'fat', ' g');
     document.querySelectorAll('#portions .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.grams) === g));
     return { g, m };
   };
   qty.addEventListener('input', upd);
-  $('#portions').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (c) { qty.value = c.dataset.grams; upd(); } });
+  const setQty = (g) => { qty.value = String(g).replace('.', ','); upd(); };
+  $('#portions').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (c) setQty(c.dataset.grams); });
+  document.querySelectorAll('.qty-row [data-step]').forEach((b) => b.addEventListener('click', () => {
+    const g = parseNumber(qty.value);
+    setQty(Math.max(0, Math.round(((g > 0 ? g : 0) + Number(b.dataset.step)) * 10) / 10));
+  }));
   $('#confirm').addEventListener('click', async () => {
     const r = upd(); if (!r) return;
     let deducted = null, msg = 'Ajouté';
@@ -158,21 +177,19 @@ export function sheetQuick(meal, entry, preset = '') {
   openSheet(`
     <header><h3>${entry ? 'Modifier' : 'Saisie rapide'}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
     ${entry ? '' : dayNote()}
-    <button type="button" class="btn block" id="qpaste">Coller l'estimation de Claude</button>
+    <button type="button" class="paste-card" id="qpaste">${svgIco('<path d="M9 4h6v3H9zM9 5H6v16h12V5h-3"/>', 22)}<span><b>Coller l'estimation de Claude</b><small>Remplit le nom et les 5 valeurs</small></span></button>
     <label id="qpaste-box" hidden>Colle le texte ici<textarea id="qpaste-txt" placeholder="780 kcal, 54 g de protéines, 40 g de glucides…"></textarea></label>
     <div id="qpaste-msg" class="small muted" role="status" hidden></div>
     <label>Description<input type="text" id="ql" value="${esc(entry?.label ?? preset)}" placeholder="Cantine midi, restaurant…" autocomplete="off"></label>
-    <div class="grid2">
-      <label>Kcal<input type="text" inputmode="decimal" id="qk" value="${entry ? entry.kcal : ''}"></label>
-      <label>Protéines (g)<input type="text" inputmode="decimal" id="qp" value="${entry ? String(entry.prot).replace('.', ',') : ''}"></label>
+    <label class="mc kc big"><span>Calories (kcal)</span><input type="text" inputmode="decimal" id="qk" value="${entry ? entry.kcal : ''}" placeholder="0"></label>
+    <div class="mcs two">
+      <label class="mc prot"><span>Protéines (g)</span><input type="text" inputmode="decimal" id="qp" value="${entry ? String(entry.prot).replace('.', ',') : ''}" placeholder="0"></label>
+      <label class="mc carb"><span>Glucides (g)</span><input type="text" inputmode="decimal" id="qc" value="${entry && entry.carbs ? String(entry.carbs).replace('.', ',') : ''}" placeholder="0"></label>
+      <label class="mc fat"><span>Lipides (g)</span><input type="text" inputmode="decimal" id="ql2" value="${entry && entry.fat ? String(entry.fat).replace('.', ',') : ''}" placeholder="0"></label>
+      <label class="mc fib"><span>Fibres (g)</span><input type="text" inputmode="decimal" id="qf" value="${entry && entry.fiber ? String(entry.fiber).replace('.', ',') : ''}" placeholder="0"></label>
     </div>
-    <div class="grid2">
-      <label>Glucides (g, facultatif)<input type="text" inputmode="decimal" id="qc" value="${entry && entry.carbs ? String(entry.carbs).replace('.', ',') : ''}"></label>
-      <label>Lipides (g, facultatif)<input type="text" inputmode="decimal" id="ql2" value="${entry && entry.fat ? String(entry.fat).replace('.', ',') : ''}"></label>
-    </div>
-    <label>Fibres (g, facultatif)<input type="text" inputmode="decimal" id="qf" value="${entry && entry.fiber ? String(entry.fiber).replace('.', ',') : ''}"></label>
     <div id="qerr" class="small" style="color:var(--danger)"></div>
-    <button class="btn primary block" id="confirm">${entry ? 'Enregistrer' : 'Ajouter'}</button>`);
+    <button class="btn primary block" id="confirm">${entry ? 'Enregistrer' : meal ? `Ajouter : ${MEALS.find((m) => m.id === meal).label.toLowerCase()}` : 'Ajouter'}</button>`);
   const fill = (text) => {
     const r = parseEstimate(text), info = $('#qpaste-msg');
     info.hidden = false;

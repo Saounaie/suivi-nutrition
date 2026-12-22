@@ -116,6 +116,7 @@ export function validateState(raw) {
     portions: (Array.isArray(f.portions) ? f.portions : []).map((p) => ({ name: str(p.name, 60), grams: num(p.grams) })).filter((p) => p.grams > 0),
     source: f.source === 'off' ? 'off' : 'manual',
     note: str(f.note, 300),
+    ...(f.image == null ? {} : { image: offImageURL(f.image) }),
   }));
   const entries = raw.entries.map((e) => ({
     id: str(e.id, 60),
@@ -310,7 +311,7 @@ export function mapOffProduct(json, code) {
     name: String(p.product_name_fr || p.product_name || '').trim().slice(0, 120),
     brand: String(p.brands || '').split(',')[0].trim().slice(0, 80),
     barcode: normalizeBarcode(code || p.code),
-    per100, portions, source: 'off',
+    per100, portions, source: 'off', image: offImageURL(p.image_front_small_url),
     note: 'Données Open Food Facts : vérifie avec le paquet.',
   };
 }
@@ -472,4 +473,26 @@ export function editBody(body, id, { weight, waist }) {
 /** Vrai si une saisie rapide n'a ni glucides ni lipides : les totaux de ces deux macros sont alors incomplets. */
 export function partialMacros(entries) {
   return entries.some((e) => !e.foodId && e.kcal > 0 && !e.carbs && !e.fat);
+}
+
+/* ---------- Visuel des aliments ---------- */
+
+/** Adresse d'une photo Open Food Facts, ou '' (le champ vient du réseau ou d'un fichier importé). */
+export const offImageURL = (u) => (typeof u === 'string' && /^https:\/\/images\.openfoodfacts\.org\/[\w./-]+$/.test(u) ? u : '');
+
+const CATEGORY_WORDS = [
+  ['oeuf', /\b(o|œ)e?ufs?\b|œuf/],
+  ['boisson', /\b(volvic|coca|jus|eau|soda|sirop|caf[ée]|th[ée])\b/],
+  ['plat', /galette|nugget|tenders|pan[ée]s|pizza|lasagne|sandwich|m[ée]ga\b/],
+  ['patate', /frites|pommes? (de terre|rissol)|rissol[ée]es|potatoes/],
+  ['feculent', /\bpains?\b|p[âa]tes|tortilla|\briz\b|semoule|c[ée]r[ée]ales|avoine/],
+  ['laitier', /beurre|cr[èe]me|\blait\b|cheddar|fromage|emmental|yaourt|whey/],
+  ['sauce', /ketchup|sauce|mayo|moutarde/],
+  ['viande', /poulet|porc|viande|b(o|œ)e?uf|bœuf|veau|lardon|c[ôo]te|cuisse|escalope|aiguillette|jambon|dinde/],
+];
+
+/** Famille d'un aliment d'après son nom : sert à l'icône quand il n'y a pas de photo. */
+export function foodCategory(name) {
+  const n = String(name ?? '').toLowerCase();
+  return CATEGORY_WORDS.find(([, re]) => re.test(n))?.[0] ?? 'autre';
 }
