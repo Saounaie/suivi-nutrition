@@ -1,2 +1,2 @@
 // À garder identique à VERSION dans sw.js.
-export const APP_VERSION = 'v20';
+export const APP_VERSION = 'v21';
