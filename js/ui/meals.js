@@ -8,7 +8,7 @@ import { $, chevIco, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet,
 import { foodsSeg } from './foods.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
-import { date, foodById, persist, state } from './store.js';
+import { date, dayNote, foodById, persist, state } from './store.js';
 
 /** Liste des repas enregistrés (⭐), modifiables. */
 export function renderSavedMeals() {
@@ -64,6 +64,7 @@ export function sheetSavedMeal(id, meal) {
   const t = savedMealTotals(m);
   openSheet(`
     <header><h3>${esc(m.name)}</h3><button class="icon-btn" data-action="saved-meals" data-meal="${meal}">Retour</button></header>
+    ${dayNote()}
     <div class="list">${m.items.map((i) => { const f = foodById(i.foodId); return `<div class="item"><span>${f ? esc(f.name) : '<i>aliment supprimé</i>'}<br><span class="sub">${fmt(i.grams)} g</span></span></div>`; }).join('')}</div>
     <div class="muted">${t.kcal} kcal · ${fmt(t.prot)} g prot</div>
     <button class="btn primary block" id="madd">Ajouter à ${esc(MEALS.find((x) => x.id === meal).label.toLowerCase())}</button>

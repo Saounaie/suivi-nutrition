@@ -1,12 +1,12 @@
 // Écran Journal.
 import {
   MACROS, MEALS, addStock, dayStatus, deductStock, macrosFor, parseNumber, partialMacros, remaining, removeEntry,
-  todayISO, totals, weekOf,
+  shiftWeek, todayISO, totals, weekOf,
 } from '../logic.js';
-import { $, chevIco, closeSheet, dateLabel, esc, fmt, openSheet, reduceMotion, toast, view } from './dom.js';
+import { $, chevIco, closeSheet, dateLabel, esc, fmt, openSheet, reduceMotion, svgIco, toast, view } from './dom.js';
 import { cheerHTML } from './motivation.js';
 import { render } from './router.js';
-import { date, foodById, ls, persist, state } from './store.js';
+import { date, foodById, ls, persist, setDate, state } from './store.js';
 import { syncActive } from './synchro.js';
 
 /** Rappel d'export, repoussable : remplace l'ancien message qui recouvrait la liste des repas. */
@@ -45,7 +45,7 @@ export function renderToday() {
   const week = weekOf(date).map((iso, i) => {
     const k = totals(state.entries.filter((e) => e.date === iso)).kcal;
     const s2 = dayStatus(k, state.settings.kcal, iso < todayISO());
-    return `<button type="button" class="day s-${s2}" data-action="goto" data-date="${iso}" aria-pressed="${iso === date}" ${iso === todayISO() ? 'aria-current="date"' : ''} aria-label="${iso}">${dayNames[i]}<b>${Number(iso.slice(8))}</b><i></i></button>`;
+    return `<button type="button" class="day s-${s2}" data-action="goto" data-date="${iso}" aria-pressed="${iso === date}" ${iso === todayISO() ? 'aria-current="date"' : ''} aria-label="${dateLabel(iso)}" ${iso > todayISO() && !k ? 'disabled' : ''}>${dayNames[i]}<b>${Number(iso.slice(8))}</b><i></i></button>`;
   }).join('');
   const C = 2 * Math.PI * 52;
   const ringTarget = C * (1 - Math.min(1, t.kcal / state.settings.kcal));
@@ -61,7 +61,11 @@ export function renderToday() {
       <h1>Journal</h1>
       <button class="icon-btn" data-action="today-btn" ${date === todayISO() ? 'hidden' : ''}>Aujourd'hui</button>
     </div>
-    <div class="muted small" style="margin-top:4px">${esc(dateLabel(date))}</div>
+    <div class="week-bar">
+      <span class="muted small">${esc(dateLabel(date))}</span>
+      <button type="button" class="icon-btn" data-action="week-nav" data-dir="-1" aria-label="Semaine précédente">${chevron('M15 6l-6 6 6 6')}</button>
+      <button type="button" class="icon-btn" data-action="week-nav" data-dir="1" aria-label="Semaine suivante" ${weekOf(date).includes(todayISO()) ? 'disabled' : ''}>${chevron('M9 6l6 6-6 6')}</button>
+    </div>
     <div class="week">${week}</div>
     ${date === todayISO() ? cheerHTML() : ''}
     ${exportNagHTML()}
@@ -87,7 +91,24 @@ export function renderToday() {
     ${isPast && !entries.length ? `<div class="card stack"><div class="small muted">Aucune saisie ce jour-là : il ne compte pas dans tes moyennes. Une estimation vaut mieux qu'un trou.</div><button class="btn block" data-action="quick-missed">Noter une estimation</button></div>` : ''}
     ${meals}
     <button class="fab" data-action="add" aria-label="Ajouter un aliment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+  bindWeekSwipe();
   animateHero(left, C, ringTarget);
+}
+
+const chevron = (d) => svgIco(`<path d="${d}"/>`, 20);
+
+/** Glisser la rangée des jours change de semaine. */
+function bindWeekSwipe() {
+  const el = $('.week');
+  let x0 = null;
+  el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    const dx = x0 == null ? 0 : e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) < 50 || (dx < 0 && weekOf(date).includes(todayISO()))) return;
+    e.preventDefault();
+    setDate(shiftWeek(date, dx > 0 ? -1 : 1, todayISO())); render();
+  });
 }
 
 let lastLeft = null, lastAddedId = null;

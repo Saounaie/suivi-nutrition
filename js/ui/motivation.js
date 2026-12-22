@@ -68,9 +68,8 @@ export function cheerHTML() {
   const sit = situation({ hour: new Date().getHours(), count: entries.length, kcal: t.kcal, budget: state.settings.kcal, prot: t.prot, protGoal: state.settings.prot, streak: st.log.current, daysAway: st.daysAway });
   const text = msg(sit.key, `${today}:${sit.key}`, sit.vars);
   const chips = [
-    st.log.current >= 1 ? `<span class="streak-chip">🔥 ${plural(st.log.current, 'jour')} de suivi</span>` : '',
-    st.budget.current >= 1 ? `<span class="streak-chip">🎯 ${plural(st.budget.current, 'jour')} dans le budget</span>` : '',
-    st.log.current >= 2 ? `<span class="streak-chip dim" title="Un jour raté par semaine ne casse pas ta série">🃏 ${st.log.jokerLeft ? 'Joker dispo' : 'Joker pris'}</span>` : '',
+    st.log.current >= 1 ? `<span class="streak-chip">🔥 ${plural(st.log.current, 'jour')}${st.log.current >= 2 ? `, joker ${st.log.jokerLeft ? 'dispo' : 'pris'}` : ' de suivi'}</span>` : '',
+    st.budget.current >= 1 ? `<span class="streak-chip">🎯 ${plural(st.budget.current, 'jour')} au budget</span>` : '',
   ].join('');
   return `<div class="cheer"><p>${esc(text)}</p>${chips ? `<div class="streaks">${chips}</div>` : ''}</div>`;
 }

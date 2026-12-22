@@ -7,7 +7,7 @@ import { TROPHIES, TROPHY_GROUPS, computeStats, goalEta, goalKey, levelOf, troph
 import { $, closeSheet, esc, fmt, openSheet, toast, view } from './dom.js';
 import { msg } from './motivation.js';
 import { render } from './router.js';
-import { persist, state } from './store.js';
+import { ls, persist, state } from './store.js';
 
 let chartDays = 90;
 export let showAllTrophies = false;
@@ -85,7 +85,7 @@ const unlockedIds = () => TROPHIES.filter((t) => t.id in (state.trophies || {}))
 
 function levelHTML() {
   const n = unlockedIds().length, lv = levelOf(n);
-  return `<div class="card level">
+  return `<div class="card level" style="margin-top:14px">
     <div class="row between"><div><span class="small muted">Ton niveau</span><b class="lv-name">${esc(lv.name)}</b></div><span class="lv-rank">${lv.rank}</span></div>
     <div class="bar"><i style="width:${Math.round(lv.pct * 100)}%"></i></div>
     <div class="small muted">${n} / ${TROPHIES.length} trophées${lv.next ? ` · encore ${lv.next.need} pour « ${esc(lv.next.name)} »` : ' · niveau maximum atteint'}</div>
@@ -220,7 +220,7 @@ export function renderTrack() {
   const recent = [...state.body].reverse().slice(0, 10);
   view.innerHTML = `
     <h1>Suivi</h1>
-    ${waistAge == null || waistAge >= 7 ? `<div class="alert">${waistAge == null ? 'Aucun tour de taille noté.' : `Dernier tour de taille il y a ${waistAge} jours.`} Mesure-le au nombril et prends ta photo de la semaine.</div>` : ''}
+    ${(waistAge == null || waistAge >= 7) && Date.now() >= (ls.get('waistNagUntil') || 0) ? `<div class="waist-nag"><span>${waistAge == null ? 'Aucun tour de taille noté.' : `Dernier tour de taille il y a ${waistAge} jours.`} Mesure-le au nombril et prends ta photo de la semaine.</span><button class="icon-btn" data-action="waist-later">Plus tard</button></div>` : ''}
     ${levelHTML()}
     <h2>Mesure</h2>
     <div class="card stack">

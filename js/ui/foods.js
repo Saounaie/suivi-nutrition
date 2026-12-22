@@ -1,8 +1,8 @@
 // Écran Aliments et fiche d'un aliment.
 import { parseNumber, reconcileEntries, searchFoods, uid } from '../logic.js';
 import { isSeedFood } from '../seed.js';
-import { sheetQuantity } from './add.js';
-import { $, closeSheet, esc, fmt, openSheet, toast, view } from './dom.js';
+import { SCAN_ICO, sheetQuantity } from './add.js';
+import { $, closeSheet, esc, fmt, openSheet, svgIco, toast, view } from './dom.js';
 import { sheetCourses } from './fridge.js';
 import { renderSavedMeals } from './meals.js';
 import { render } from './router.js';
@@ -23,7 +23,7 @@ export function renderFoods() {
   if (foodsView === 'meals') { renderSavedMeals(); return; }
   const foods = searchFoods(state.foods, query);
   view.innerHTML = `
-    <div class="row between"><h1>Aliments</h1><div class="row"><button class="btn" data-action="scan" data-mode="catalog">Scanner</button><button class="btn primary" data-action="food-new">+ Nouveau</button></div></div>
+    <div class="row between"><h1>Aliments</h1><div class="row"><button class="btn btn-ico" data-action="scan" data-mode="catalog" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button><button class="btn primary" data-action="food-new">+ Nouveau</button></div></div>
     ${foodsSeg()}
     <label style="margin-top:14px">Rechercher<input type="search" id="q" value="${esc(query)}" placeholder="poulet, frites, code-barres…" autocomplete="off"></label>
     ${seedCleanable().length ? `<div class="alert"><b>${seedCleanable().length} aliment${seedCleanable().length > 1 ? 's' : ''} d'exemple</b> créé${seedCleanable().length > 1 ? 's' : ''} automatiquement par les premières versions.<br><button class="btn block" style="margin-top:10px" data-action="clean-seed">Les supprimer (ceux que tu n'as jamais utilisés)</button></div>` : ''}

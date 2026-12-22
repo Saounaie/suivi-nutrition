@@ -1,9 +1,9 @@
 // Point d'entrée : actions des boutons, mises à jour, démarrage.
-import { mealOfHour, reconcileEntries, todayISO } from './logic.js';
+import { mealOfHour, reconcileEntries, shiftWeek, todayISO } from './logic.js';
 import { sfx } from './sound.js';
 import { askPersistent, loadState } from './store.js';
 import { copyPrevious, sheetAdd, sheetCategory, sheetQuantity, sheetQuick } from './ui/add.js';
-import { $, closeSheet, sheet, toast } from './ui/dom.js';
+import { $, closeSheet, dateLabel, sheet, toast } from './ui/dom.js';
 import { seedCleanable, setFoodsView, sheetFood } from './ui/foods.js';
 import { logIdea, sheetCourses, sheetStockItem } from './ui/fridge.js';
 import { sheetEntryMenu } from './ui/journal.js';
@@ -13,7 +13,7 @@ import { openWizard } from './ui/profile.js';
 import { render } from './ui/router.js';
 import { sheetScan } from './ui/scan.js';
 import { onExport } from './ui/settings.js';
-import { applyTheme, ls, persist, setDate, setState, setTab, state } from './ui/store.js';
+import { applyTheme, date, dayChanged, ls, persist, rollOver, setDate, setState, setTab, state } from './ui/store.js';
 import { doSync } from './ui/synchro.js';
 import { setChartDays, setShowAllTrophies, sheetBody, sheetGoal, sheetTrophy, showAllTrophies } from './ui/track.js';
 
@@ -25,6 +25,7 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.action, id = el.dataset.id, meal = el.dataset.meal || mealOfHour(new Date().getHours());
   const actions = {
     goto: () => { setDate(el.dataset.date); render(true); },
+    'week-nav': () => { setDate(shiftWeek(date, Number(el.dataset.dir), todayISO())); render(); },
     'today-btn': () => { setDate(todayISO()); render(true); },
     add: () => sheetAdd(meal),
     'cat-open': () => sheetCategory(el.dataset.cat, meal),
@@ -55,6 +56,7 @@ document.addEventListener('click', (e) => {
     'open-trophies': () => { setTab('track'); setShowAllTrophies(false); render(true); window.scrollTo(0, 0); },
     'goto-settings': () => { setTab('settings'); render(true); window.scrollTo(0, 0); },
     'nag-later': () => { ls.set('exportNagUntil', Date.now() + 3 * 864e5); render(); },
+    'waist-later': () => { ls.set('waistNagUntil', Date.now() + 7 * 864e5); render(); },
     'clean-seed': async () => {
       const del = seedCleanable();
       if (!del.length || !confirm(`Supprimer ${del.length} aliments d'exemple jamais utilisés ?`)) return;
@@ -84,6 +86,19 @@ function watchUpdates() {
   }).catch(() => {});
 }
 
+/** Au retour dans l'appli un autre jour : affiche aujourd'hui. Une feuille ouverte garde son jour jusqu'à sa fermeture. */
+function watchDay() {
+  const check = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (sheet.open) { if (dayChanged()) toast(`Saisie en cours : ${dateLabel(date)}`, null); return; }
+    if (rollOver()) { render(); window.scrollTo(0, 0); }
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  window.addEventListener('focus', check);
+  sheet.addEventListener('close', check);
+}
+
 async function init() {
   setState(await loadState());
   if (reconcileEntries(state.entries, state.foods)) await persist();
@@ -95,6 +110,7 @@ async function init() {
   askPersistent();
   if (ls.get('syncDirty')) doSync();
   watchUpdates();
+  watchDay();
 }
 
 init();
