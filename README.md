@@ -1,16 +1,16 @@
 # Suivi nutrition
 
-Appli perso (PWA pour iPhone) de suivi des calories et macros, avec stock du frigo. Aucune installation, aucun serveur : les données restent sur l'appareil (IndexedDB) et s'exportent en JSON.
+Appli perso (PWA pour iPhone) de suivi des calories et macros, avec stock du frigo. Aucune installation, aucun serveur : les données sont sur l'appareil (IndexedDB), s'exportent en JSON et peuvent être copiées dans un dépôt GitHub privé (Réglages > Synchronisation).
 
 ## Étapes
 1. Catalogue d'aliments, journal du jour, budget, thème, export/import (fait)
 2. Frigo : stock, déduction automatique, mode « + Courses » (fait)
-3. Scan de code-barres + Open Food Facts (fait, à valider sur iPhone)
+3. Scan de code-barres + Open Food Facts (fait)
 4. Suivi du poids, tour de taille, moyennes sur 7 jours, idées de repas selon le frigo (fait)
 5. Motivation : messages d'encouragement, séries avec joker, 26 trophées, niveaux, objectif de poids, bilan de la semaine (fait, `js/motivation.js`)
 
 ## Développement
-- `npm test` : tests de la logique (`js/logic.js`), sans dépendance.
+- `npm test` : tests de la logique, sans dépendance. GitHub Actions les lance à chaque PR.
 - Pas d'étape de build : ouvrir `index.html` via un petit serveur statique (`python3 -m http.server`).
 - À chaque déploiement, incrémenter `VERSION` dans `sw.js` ET `APP_VERSION` dans `js/version.js`.
 

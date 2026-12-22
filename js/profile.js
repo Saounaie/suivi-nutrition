@@ -100,6 +100,11 @@ export function estimate(p, weight, today = new Date()) {
   };
 }
 
+/** Budget enregistré à la fin de l'assistant : seul le premier profil applique l'estimation, ensuite le budget choisi est gardé. */
+export function budgetAfterProfile(hadProfile, settings, est) {
+  return hadProfile ? { kcal: settings.kcal, prot: settings.prot } : { kcal: est.kcal, prot: est.prot };
+}
+
 /** Semaines estimées pour atteindre le poids cible au rythme choisi, ou null. */
 export function weeksToGoal(p, weight, target) {
   if (p.goal === 'maintain' || !p.pace || target == null || !(Math.abs(weight - target) > 0)) return null;

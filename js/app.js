@@ -2,9 +2,9 @@ import {
   MEALS, MACROS, emptyMacros, macrosFor, totals, remaining, mealOfHour, parseNumber, todayISO, shiftDate,
   searchFoods, validateState, uid, dayStatus, weekOf, reconcileEntries,
   ZONES, addStock, deductStock, stockOf, daysLeft, findByBarcode, normalizeBarcode,
-  upsertBody, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerCategory, nearestIndex, lastGrams, cleanSavedMeal,
+  upsertBody, fmtKg, removeEntry, removeStockLine, removeSavedMeal, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerCategory, nearestIndex, lastGrams, cleanSavedMeal,
 } from './logic.js';
-import { GOALS, ACTIVITY, PACES, ageOf, validateProfile, estimate, weeksToGoal } from './profile.js';
+import { GOALS, ACTIVITY, PACES, ageOf, validateProfile, estimate, weeksToGoal, budgetAfterProfile } from './profile.js';
 import { loadState, saveState, askPersistent } from './store.js';
 import { startScanner } from './scanner.js';
 import { isSeedFood } from './seed.js';
@@ -26,21 +26,33 @@ let foodsView = 'foods'; // onglet Aliments : 'foods' ou 'meals' (repas enregist
 const $ = (s) => document.querySelector(s);
 const view = $('#view');
 const sheet = $('#sheet');
+const toastEl = $('#toast');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => (n == null ? '?' : String(Math.round(n * 10) / 10).replace('.', ','));
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 const foodById = (id) => state.foods.find((f) => f.id === id);
 
-function toast(msg, sound = 'success') {
+/** `onUndo` ajoute un bouton « Annuler », visible 5 s. */
+function toast(msg, sound = 'success', onUndo = null) {
   if (sound && sfx[sound]) sfx[sound]();
-  const t = $('#toast');
+  const t = toastEl;
+  // Une feuille ouverte (dialog modal) masque et bloque le reste de la page : le message doit être dedans.
+  (sheet.open ? sheet : document.body).appendChild(t);
   t.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span></span>';
   t.lastChild.textContent = msg;
+  if (onUndo) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'undo'; b.textContent = 'Annuler';
+    b.addEventListener('click', async (ev) => { ev.stopPropagation(); hideToast(); await onUndo(); });
+    t.appendChild(b);
+  }
+  t.classList.toggle('action', !!onUndo);
   t.classList.add('show');
   clearTimeout(toast.h);
-  toast.h = setTimeout(() => t.classList.remove('show'), 2500);
+  toast.h = setTimeout(hideToast, onUndo ? 5000 : 2500);
 }
+function hideToast() { toastEl.classList.remove('show', 'action'); }
 
 async function persist() {
   const ok = await saveState(state);
@@ -116,11 +128,14 @@ function cheerHTML() {
   return `<div class="cheer"><p>${esc(text)}</p>${chips ? `<div class="streaks">${chips}</div>` : ''}</div>`;
 }
 
+/** La synchro fait-elle office de sauvegarde (configurée et dernière copie réussie) ? */
+function syncActive() { return !!ls.get('syncCfg')?.token && ls.get('syncStatus')?.ok === true; }
+
 /** Rappel d'export, repoussable : remplace l'ancien message qui recouvrait la liste des repas. */
 function exportNagHTML() {
   const last = localStorage.getItem('lastExport');
   const due = state.entries.length > 20 && (!last || Date.now() - new Date(last) > 14 * 864e5);
-  if (!due || Date.now() < (ls.get('exportNagUntil') || 0)) return '';
+  if (!due || syncActive() || Date.now() < (ls.get('exportNagUntil') || 0)) return '';
   return `<div class="alert nag"><span>Pense à exporter tes données : elles ne sont que sur ce téléphone.</span>
     <div class="row"><button class="btn" data-action="goto-settings">Exporter</button><button class="icon-btn" data-action="nag-later">Plus tard</button></div></div>`;
 }
@@ -257,7 +272,7 @@ function renderFoods() {
   view.innerHTML = `
     <div class="row between"><h1>Aliments</h1><div class="row"><button class="btn" data-action="scan" data-mode="catalog">Scanner</button><button class="btn primary" data-action="food-new">+ Nouveau</button></div></div>
     ${foodsSeg()}
-    <label style="margin-top:14px">Rechercher<input type="search" id="q" value="${esc(query)}" placeholder="skyr, frites, code-barres…" autocomplete="off"></label>
+    <label style="margin-top:14px">Rechercher<input type="search" id="q" value="${esc(query)}" placeholder="poulet, frites, code-barres…" autocomplete="off"></label>
     ${seedCleanable().length ? `<div class="alert"><b>${seedCleanable().length} aliment${seedCleanable().length > 1 ? 's' : ''} d'exemple</b> créé${seedCleanable().length > 1 ? 's' : ''} automatiquement par les premières versions.<br><button class="btn block" style="margin-top:10px" data-action="clean-seed">Les supprimer (ceux que tu n'as jamais utilisés)</button></div>` : ''}
     <h2>${foods.length} aliment${foods.length > 1 ? 's' : ''}</h2>
     <div class="list">
@@ -370,7 +385,10 @@ function sheetStockItem(id) {
     if (g === 0) state.stock = state.stock.filter((s) => s.id !== id);
     await persist(); closeSheet(); render();
   });
-  $('#del').addEventListener('click', async () => { state.stock = state.stock.filter((s) => s.id !== id); await persist(); closeSheet(); render(); toast('Retiré du stock', 'remove'); });
+  $('#del').addEventListener('click', async () => {
+    const r = removeStockLine(state, id); if (!r) return;
+    await persist(); closeSheet(); render(); toast('Retiré du stock', 'remove', async () => { r.undo(); await persist(); render(); });
+  });
 }
 
 /** Mode courses : on ajoute les produits un par un sans fermer la feuille. */
@@ -438,7 +456,7 @@ function chartSVG(points, goal = null) {
   const y = (v) => T + (1 - (v - lo) / Math.max(0.1, hi - lo)) * (H - T - B);
   const ticks = [lo, (lo + hi) / 2, hi];
   const fd = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe de poids, de ${fmt(pts[0].value)} à ${fmt(pts[pts.length - 1].value)} kg">
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe de poids, de ${fmtKg(pts[0].value)} à ${fmtKg(pts[pts.length - 1].value)} kg">
     ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${fmt(v)}</text>`).join('')}
     ${near ? `<line class="goal-line" x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}"/><text class="goal-txt" x="${W - R}" y="${y(goal) - 4}" text-anchor="end">Objectif ${fmt(goal)}</text>` : ''}
     ${pts.map((p) => `<circle class="raw" cx="${x(p.date)}" cy="${y(p.value)}" r="2.5"/>`).join('')}
@@ -475,7 +493,7 @@ function bindChart(points) {
     cur.setAttribute('visibility', 'visible');
     cur.querySelector('.c-line').setAttribute('x1', p.x); cur.querySelector('.c-line').setAttribute('x2', p.x);
     cur.querySelector('.c-dot').setAttribute('cx', p.x); cur.querySelector('.c-dot').setAttribute('cy', p.y);
-    const kg = `${fmt(p.value)} kg`, dt = new Date(p.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    const kg = `${fmtKg(p.value)} kg`, dt = new Date(p.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
     const w = Math.max(kg.length * 7.5, dt.length * 5.6) + 16;
     const tx = Math.min(Math.max(p.x, 34 + w / 2), W - 8 - w / 2);
     // Infobulle au-dessus du point (sous le point s'il est tout en haut), pour ne pas être cachée par le doigt.
@@ -505,15 +523,15 @@ function goalHTML(st) {
   const g = state.settings.goalWeight;
   if (!g) return `<h2>Objectif</h2><div class="card stack"><p class="small muted" style="margin:0">Fixe un poids cible : l'appli suit ta progression et t'encourage en chemin.</p><button class="btn primary block" data-action="goal">Définir mon objectif</button></div>`;
   const edit = '<button class="btn block" data-action="goal">Modifier l\'objectif</button>';
-  if (st.startWeight == null || st.curAvg == null) return `<h2>Objectif</h2><div class="card stack"><div>Poids cible : <b>${fmt(g)} kg</b></div><div class="small muted">Enregistre une première pesée pour suivre ta progression.</div>${edit}</div>`;
-  if (st.goal == null) return `<h2>Objectif</h2><div class="card stack"><div class="small warn">Ton poids cible (${fmt(g)} kg) doit être différent de ton poids de départ (${fmt(st.startWeight)} kg).</div>${edit}</div>`;
+  if (st.startWeight == null || st.curAvg == null) return `<h2>Objectif</h2><div class="card stack"><div>Poids cible : <b>${fmtKg(g)} kg</b></div><div class="small muted">Enregistre une première pesée pour suivre ta progression.</div>${edit}</div>`;
+  if (st.goal == null) return `<h2>Objectif</h2><div class="card stack"><div class="small warn">Ton poids cible (${fmtKg(g)} kg) doit être différent de ton poids de départ (${fmtKg(st.startWeight)} kg).</div>${edit}</div>`;
   const gain = g > st.startWeight;
   const left = Math.max(0, Math.round((gain ? g - st.curAvg : st.curAvg - g) * 10) / 10), pct = Math.round(st.goalFrac * 100);
   const text = msg(goalKey(st.goalFrac), `goal:${weekOf(todayISO())[0]}`, { left: fmt(left) });
   const eta = left > 0 ? goalEta(state.body.filter((b) => b.weight != null).map((b) => ({ date: b.date, value: b.weight })), g, todayISO()) : null;
   const etaTxt = eta ? `À ce rythme (${eta.perWeek > 0 ? '+' : ''}${fmt(eta.perWeek)} kg par semaine) : objectif vers le ${new Date(eta.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : '';
   return `<h2>Objectif</h2><div class="card stack">
-    <div class="row between"><span class="small muted">Départ ${fmt(st.startWeight)} kg</span><b>${pct} %</b><span class="small muted">Cible ${fmt(g)} kg</span></div>
+    <div class="row between"><span class="small muted">Départ ${fmtKg(st.startWeight)} kg</span><b>${pct} %</b><span class="small muted">Cible ${fmtKg(g)} kg</span></div>
     <div class="bar goal"><i style="width:${pct}%"></i></div>
     <div>${esc(text)}</div>
     <div class="small muted">Poids actuel (moyenne 7 jours) : ${fmt(st.curAvg)} kg${left > 0 ? ` · reste ${fmt(left)} kg` : ''}</div>
@@ -597,7 +615,7 @@ function renderTrack() {
   const weights = state.body.filter((b) => b.weight != null).map((b) => ({ date: b.date, value: b.weight }));
   const last = weights[weights.length - 1], first = weights[0];
   const ago7 = [...weights].reverse().find((w) => w.date <= shiftDate(today, -6) || w === first);
-  const delta = (a, b) => (a == null || b == null ? '' : `<span class="${a - b <= 0 ? 'down' : 'up'}">${a - b > 0 ? '+' : ''}${fmt(a - b)} kg</span>`);
+  const delta = (a, b) => (a == null || b == null ? '' : `<span class="${a - b <= 0 ? 'down' : 'up'}">${a - b > 0 ? '+' : ''}${fmtKg(a - b)} kg</span>`);
   const ws = weekStats(state.entries, today, state.settings.kcal);
   const waistAge = daysSinceMeasure(state.body, 'waist', today);
   const todayRow = state.body.find((b) => b.date === today);
@@ -624,7 +642,7 @@ function renderTrack() {
     ${goalHTML(st)}
     <h2>Bilan</h2>
     <div class="stats">
-      <div class="stat"><span class="small muted">Dernier poids</span><b>${last ? fmt(last.value) + ' kg' : '—'}</b></div>
+      <div class="stat"><span class="small muted">Dernier poids</span><b>${last ? fmtKg(last.value) + ' kg' : '—'}</b></div>
       <div class="stat"><span class="small muted">Depuis la 1re pesée</span><b>${last && first && last !== first ? delta(last.value, first.value) : '—'}</b></div>
       <div class="stat"><span class="small muted">Sur 7 jours</span><b>${last && ago7 && ago7 !== last ? delta(last.value, ago7.value) : '—'}</b></div>
       <div class="stat"><span class="small muted">Jours dans le budget (7 j)</span><b>${ws.days ? `${ws.ok} / ${ws.days}` : '—'}</b></div>
@@ -636,7 +654,7 @@ function renderTrack() {
     ${recent.length ? `<h2>Dernières mesures</h2><div class="list">${recent.map((b) => `
       <button type="button" class="item" data-action="body-del" data-id="${esc(b.id)}">
         <span>${new Date(b.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-        <span class="muted">${b.weight != null ? fmt(b.weight) + ' kg' : ''}${b.weight != null && b.waist != null ? ' · ' : ''}${b.waist != null ? fmt(b.waist) + ' cm' : ''}</span>
+        <span class="muted">${b.weight != null ? fmtKg(b.weight) + ' kg' : ''}${b.weight != null && b.waist != null ? ' · ' : ''}${b.waist != null ? fmtKg(b.waist) + ' cm' : ''}</span>
       </button>`).join('')}</div><p class="small muted">Touche une ligne pour la supprimer.</p>` : ''}`;
   $('#b-save').addEventListener('click', async () => {
     const date = $('#b-date').value || today, w = parseNumber($('#b-w').value), t = parseNumber($('#b-t').value);
@@ -737,18 +755,17 @@ function profileCardHTML() {
   if (!p) return `<h2>Mon profil</h2><div class="card stack"><p class="small muted" style="margin:0">Renseigne ta taille, ton poids et ton objectif : l'appli estime ton budget calorique et tes protéines.</p><button class="btn primary block" data-action="wizard">Calculer mon budget calorique</button></div>`;
   const w = latestWeight(), goal = GOALS.find((g) => g.id === p.goal), act = ACTIVITY.find((a) => a.id === p.activity);
   const est = w ? estimate(p, w) : null;
-  const differs = est && (Math.abs(est.kcal - state.settings.kcal) >= 50 || est.prot !== state.settings.prot);
   return `<h2>Mon profil</h2><div class="card stack">
     <div class="prof-grid">
       <div class="wide"><span class="small muted">Objectif</span><b>${goal.icon} ${goal.label}</b></div>
       <div><span class="small muted">Taille</span><b>${fmt(p.height)} cm</b></div>
-      <div><span class="small muted">Poids actuel</span><b>${w != null ? fmt(w) + ' kg' : '—'}</b></div>
+      <div><span class="small muted">Poids actuel</span><b>${w != null ? fmtKg(w) + ' kg' : '—'}</b></div>
       <div><span class="small muted">Âge</span><b>${ageOf(p.birthDate)} ans</b></div>
       <div><span class="small muted">Activité</span><b>${act.label}</b></div>
     </div>
-    ${est ? `<div class="est-box"><span class="small muted">Budget conseillé aujourd'hui</span><b>${est.kcal} kcal · ${est.prot} g de protéines</b>
-      <span class="small muted">Métabolisme de base ${est.bmr} kcal · dépense totale ${est.tdee} kcal</span></div>` : '<div class="small muted">Enregistre une pesée pour recalculer ton budget.</div>'}
-    ${differs ? `<button class="btn primary block" data-action="apply-estimate">Appliquer ${est.kcal} kcal et ${est.prot} g de protéines</button><div class="small muted">Ton budget actuel : ${state.settings.kcal} kcal et ${state.settings.prot} g.</div>` : est ? '<div class="small down">Ton budget actuel correspond à l\'estimation.</div>' : ''}
+    ${est ? `<div class="est-box"><span class="small muted">Estimation de la formule (indicative)</span><b>${est.kcal} kcal · ${est.prot} g de protéines</b>
+      <span class="small muted">Métabolisme de base ${est.bmr} kcal · dépense totale ${est.tdee} kcal</span></div>` : '<div class="small muted">Enregistre une pesée pour voir l\'estimation.</div>'}
+    <div class="small muted">Ton budget actuel : ${state.settings.kcal} kcal et ${state.settings.prot} g de protéines. Il se règle dans « Objectifs ».</div>
     <button class="btn block" data-action="wizard">Modifier mon profil</button></div>`;
 }
 
@@ -825,6 +842,7 @@ function openWizard({ first = false } = {}) {
             <div><span>Écart avec ton objectif</span><b id="wz-delta">${delta > 0 ? '+' : ''}${delta} kcal</b></div>
             <div><span>Protéines conseillées</span><b>${e.prot} g</b></div>
           </div>
+          ${state.profile ? `<div class="wz-note">Ton budget actuel est gardé (${state.settings.kcal} kcal, ${state.settings.prot} g). Estimation de la formule : ${e.kcal} kcal.</div>` : ''}
           ${weeks ? `<div class="wz-note">🎯 Environ <b>${weeks} semaine${weeks > 1 ? 's' : ''}</b> pour atteindre ${fmt(num(W.target))} kg à ce rythme.</div>` : ''}
           ${e.notes.map((n) => `<div class="wz-note warn">${esc(n)}</div>`).join('')}
           <p class="small muted">Estimation indicative, pas un avis médical. Après 2 à 3 semaines, ajuste selon l'évolution de ta courbe de poids.</p></div>`;
@@ -854,7 +872,7 @@ function openWizard({ first = false } = {}) {
   };
   const go = (step) => {
     W.step = step; W.err = '';
-    if (step === 'result') { W.est = estimate(profile(), num(W.weight)); W.kcal = W.est.kcal; }
+    if (step === 'result') { W.est = estimate(profile(), num(W.weight)); W.kcal = budgetAfterProfile(!!state.profile, state.settings, W.est).kcal; }
     draw();
   };
   const finish = async () => {
@@ -862,8 +880,9 @@ function openWizard({ first = false } = {}) {
     const err = validateProfile(pr);
     if (err) { W.err = err; $('#wz-err').textContent = err; return; }
     const s = state.settings;
+    const { prot } = budgetAfterProfile(!!state.profile, s, W.est);
     state.profile = pr;
-    s.kcal = W.kcal; s.prot = W.est.prot; s.onboarded = true;
+    s.kcal = W.kcal; s.prot = prot; s.onboarded = true;
     if (latestWeight() !== weight) upsertBody(state.body, { date: todayISO(), weight });
     if (target == null) { s.goalWeight = null; s.goalStart = null; }
     else if (s.goalWeight !== target) {
@@ -950,7 +969,7 @@ function renderSettings() {
     </div>
     <h2>Sauvegarde</h2>
     <div class="card stack">
-      <p class="small muted" style="margin:0">Tes données sont uniquement sur cet iPhone. Exporte-les régulièrement : le fichier s'enregistre dans Fichiers / iCloud Drive.</p>
+      <p class="small muted" style="margin:0">${syncActive() ? "Tes données sont sur cet iPhone, avec une copie dans ton dépôt privé. L'export reste possible pour une copie de plus." : "Tes données sont uniquement sur cet iPhone. Exporte-les régulièrement : le fichier s'enregistre dans Fichiers / iCloud Drive."}</p>
       <button class="btn primary block" data-action="export">Exporter mes données</button>
       <label class="btn block" style="flex-direction:row;justify-content:center;align-items:center;color:var(--text)">Importer un fichier<input type="file" id="import" accept="application/json,.json" hidden></label>
       <div class="small muted" id="backup-info"></div>
@@ -972,7 +991,7 @@ function renderSettings() {
       <p class="small muted" style="margin:0">Cherche la dernière version sans toucher à tes données. <b>Ne supprime jamais l'icône de l'écran d'accueil</b> : ça efface toutes tes données et ta synchronisation.</p>
     </div>
     <h2>À propos</h2>
-    <div class="card small muted">Valeurs nutritionnelles saisies à la main. Données Open Food Facts (licence ODbL) à venir à l'étape 3.</div>`;
+    <div class="card small muted">Valeurs nutritionnelles saisies à la main ou reprises d'Open Food Facts au scan (licence ODbL).</div>`;
   const save = () => {
     const k = parseNumber($('#s-kcal').value), p = parseNumber($('#s-prot').value);
     if (k > 0) state.settings.kcal = k;
@@ -999,9 +1018,9 @@ function render(animate = false) {
 
 /* ---------- Feuilles (dialogues) ---------- */
 let stopScan = null;
-sheet.addEventListener('close', () => { if (stopScan) { stopScan(); stopScan = null; } });
+sheet.addEventListener('close', () => { if (stopScan) { stopScan(); stopScan = null; } if (sheet.contains(toastEl)) document.body.appendChild(toastEl); });
 
-function openSheet(html) { sheet.classList.remove('searching', 'full'); sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
+function openSheet(html) { document.body.appendChild(toastEl); sheet.classList.remove('searching', 'full'); sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
 
 /**
  * Recherche dans une feuille : tant que le champ a le focus (ou un texte), la feuille passe en haut de l'écran
@@ -1171,8 +1190,9 @@ function sheetSavedMeal(id, meal) {
     markNew(); await persist(); closeSheet(); render(); toast('Repas ajouté');
   });
   $('#mdel').addEventListener('click', async () => {
-    state.meals = state.meals.filter((x) => x.id !== id);
-    await persist(); sheetSavedMeals(meal); toast('Repas supprimé', 'remove');
+    const r = removeSavedMeal(state, id); if (!r) return;
+    await persist(); sheetSavedMeals(meal);
+    toast('Repas supprimé', 'remove', async () => { r.undo(); await persist(); render(); if (sheet.open) sheetSavedMeals(meal); });
   });
 }
 
@@ -1247,11 +1267,10 @@ function sheetMealEdit(id, fromMeal) {
     toast(orig ? 'Repas modifié' : 'Repas enregistré ⭐');
   });
   $('#me-del')?.addEventListener('click', async () => {
-    if (!confirm(`Supprimer « ${orig.name} » de tes repas enregistrés ?`)) return;
-    state.meals = state.meals.filter((x) => x.id !== orig.id);
+    const r = removeSavedMeal(state, orig.id); if (!r) return;
     await persist(); render();
     if (fromMeal) sheetSavedMeals(fromMeal); else closeSheet();
-    toast('Repas supprimé', 'remove');
+    toast('Repas supprimé', 'remove', async () => { r.undo(); await persist(); render(); if (sheet.open && fromMeal) sheetSavedMeals(fromMeal); });
   });
 }
 
@@ -1375,10 +1394,9 @@ function sheetEntryMenu(id) {
   }
   $('#mv').addEventListener('change', async () => { e.meal = $('#mv').value; await persist(); closeSheet(); render(); });
   $('#del').addEventListener('click', async () => {
-    const back = e.deducted > 0 && foodById(e.foodId);
-    if (back) addStock(state.stock, { foodId: e.foodId, grams: e.deducted, zone: e.zone || 'frigo' });
-    state.entries = state.entries.filter((x) => x.id !== id);
-    await persist(); closeSheet(); render(); toast(back ? `Supprimé · ${fmt(e.deducted)} g remis en stock` : 'Supprimé', 'remove');
+    const r = removeEntry(state, id); if (!r) return;
+    await persist(); closeSheet(); render();
+    toast(r.returned ? `Supprimé · ${fmt(r.returned)} g remis en stock` : 'Supprimé', 'remove', async () => { r.undo(); await persist(); render(); });
   });
 }
 
@@ -1512,11 +1530,6 @@ document.addEventListener('click', (e) => {
     goal: sheetGoal,
     trophy: () => sheetTrophy(id),
     wizard: () => openWizard(),
-    'apply-estimate': async () => {
-      const est = estimate(state.profile, latestWeight());
-      state.settings.kcal = est.kcal; state.settings.prot = est.prot;
-      await persist(); render(); toast('Budget mis à jour');
-    },
     'save-meal': () => sheetSaveMeal(el.dataset.meal),
     'saved-meals': () => sheetSavedMeals(meal),
     'saved-open': () => sheetSavedMeal(id, meal),

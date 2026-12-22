@@ -17,6 +17,12 @@ export const ZONES = [
 export const MACROS = ['kcal', 'prot', 'carbs', 'sugars', 'fat', 'fiber'];
 
 const round1 = (n) => Math.round(n * 10) / 10;
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** Poids et mensurations : deux décimales au plus (la balance donne du 0,05). */
+export function fmtKg(n) {
+  return n == null ? '?' : String(round2(n)).replace('.', ',');
+}
 
 export function emptyMacros() {
   return { kcal: 0, prot: 0, carbs: 0, sugars: 0, fat: 0, fiber: 0 };
@@ -114,7 +120,7 @@ export function validateState(raw) {
       dlc: /^\d{4}-\d{2}-\d{2}$/.test(x.dlc) ? x.dlc : null,
     }))
     .filter((x) => foodIds.has(x.foodId) && x.grams > 0);
-  const inRange = (x, lo, hi) => { const n = optNum(x); return n != null && n >= lo && n <= hi ? Math.round(n * 10) / 10 : null; };
+  const inRange = (x, lo, hi) => { const n = optNum(x); return n != null && n >= lo && n <= hi ? round2(n) : null; };
   const s = raw.settings || {};
   const settings = {
     kcal: num(s.kcal) || 1900,
@@ -429,4 +435,40 @@ export function cleanSavedMeal(draft) {
   }
   if (!items.length) return { error: 'Ajoute au moins un aliment.' };
   return { meal: { id: draft.id, name, items } };
+}
+
+/* ---------- Suppressions annulables ---------- */
+/** Retire l'élément `id` de state[key] ; renvoie { item, undo } (undo le remet à la même place, une seule fois), ou null. */
+function removeFrom(state, key, id) {
+  const i = state[key].findIndex((x) => x.id === id);
+  if (i < 0) return null;
+  const [item] = state[key].splice(i, 1);
+  let done = false;
+  return { item, undo() { if (done) return; done = true; state[key].splice(Math.min(i, state[key].length), 0, item); } };
+}
+
+export const removeStockLine = (state, id) => removeFrom(state, 'stock', id);
+export const removeSavedMeal = (state, id) => removeFrom(state, 'meals', id);
+
+/** Supprime une saisie du journal et rend au stock ce qu'elle avait retiré. Renvoie { item, returned, undo } ou null. */
+export function removeEntry(state, id) {
+  const r = removeFrom(state, 'entries', id);
+  if (!r) return null;
+  const e = r.item, zone = e.zone || 'frigo';
+  const returned = e.deducted > 0 && e.foodId ? e.deducted : 0;
+  if (returned) addStock(state.stock, { foodId: e.foodId, grams: returned, zone });
+  let done = false;
+  return {
+    item: e,
+    returned,
+    undo() {
+      if (done) return;
+      done = true;
+      r.undo();
+      const line = returned ? state.stock.find((x) => x.foodId === e.foodId && x.zone === zone) : null;
+      if (!line) return;
+      line.grams = round1(line.grams - returned);
+      if (line.grams <= 0) state.stock.splice(state.stock.indexOf(line), 1);
+    },
+  };
 }
