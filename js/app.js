@@ -2,7 +2,7 @@ import {
   MEALS, MACROS, emptyMacros, macrosFor, totals, remaining, mealOfHour, parseNumber, todayISO, shiftDate,
   searchFoods, validateState, uid, dayStatus, weekOf, reconcileEntries,
   ZONES, addStock, deductStock, stockOf, daysLeft, findByBarcode, normalizeBarcode,
-  upsertBody, fmtKg, removeEntry, removeStockLine, removeSavedMeal, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerCategory, nearestIndex, lastGrams, cleanSavedMeal,
+  upsertBody, fmtKg, removeEntry, removeStockLine, removeSavedMeal, removeBodyRow, editBody, partialMacros, movingAverage, weekStats, daysSinceMeasure, suggestMeals, pickerCategory, nearestIndex, lastGrams, cleanSavedMeal,
 } from './logic.js';
 import { GOALS, ACTIVITY, PACES, ageOf, validateProfile, estimate, weeksToGoal, budgetAfterProfile } from './profile.js';
 import { loadState, saveState, askPersistent } from './store.js';
@@ -186,6 +186,8 @@ function renderToday() {
   const ringTarget = C * (1 - Math.min(1, t.kcal / state.settings.kcal));
   const kcalFromMacros = t.prot * 4 + t.carbs * 4 + t.fat * 9;
   const share = (g, k) => (kcalFromMacros > 0 ? Math.round(((g * k) / kcalFromMacros) * 100) : 0);
+  const partial = partialMacros(entries);
+  const macroNote = (g, k) => (partial ? 'partiel' : `${share(g, k)} % des kcal`);
   const protPct = Math.min(100, Math.round((t.prot / state.settings.prot) * 100));
   const fibPct = Math.min(100, Math.round((t.fiber / 30) * 100));
   const mrow = (cls, color, name, val, extra, pct) => `<div class="mrow" style="--dot:${color}"><span class="name">${name}</span><span class="val">${val}${extra ? ` <small>${extra}</small>` : ''}</span><div class="bar ${cls}"><i style="width:${pct}%"></i></div></div>`;
@@ -212,11 +214,12 @@ function renderToday() {
       </div>
       <div class="macro-rows">
         ${mrow('prot', 'var(--c-prot)', 'Protéines', `${fmt(t.prot)} g`, `/ ${state.settings.prot} g`, protPct)}
-        ${mrow('carb', 'var(--c-carb)', 'Glucides', `${fmt(t.carbs)} g`, `${share(t.carbs, 4)} % des kcal`, share(t.carbs, 4))}
-        ${mrow('fat', 'var(--c-fat)', 'Lipides', `${fmt(t.fat)} g`, `${share(t.fat, 9)} % des kcal`, share(t.fat, 9))}
+        ${mrow('carb', 'var(--c-carb)', 'Glucides', `${fmt(t.carbs)} g`, macroNote(t.carbs, 4), partial ? 0 : share(t.carbs, 4))}
+        ${mrow('fat', 'var(--c-fat)', 'Lipides', `${fmt(t.fat)} g`, macroNote(t.fat, 9), partial ? 0 : share(t.fat, 9))}
         ${mrow('fib', 'var(--c-fib)', 'Fibres', `${fmt(t.fiber)} g`, 'repère 30 g', fibPct)}
       </div>
     </div>
+    ${isPast && !entries.length ? `<div class="card stack"><div class="small muted">Aucune saisie ce jour-là : il ne compte pas dans tes moyennes. Une estimation vaut mieux qu'un trou.</div><button class="btn block" data-action="quick-missed">Noter une estimation</button></div>` : ''}
     ${meals}
     <button class="fab" data-action="add" aria-label="Ajouter un aliment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
   animateHero(left, C, ringTarget);
@@ -579,6 +582,31 @@ function sheetTrophy(id) {
          <div class="small muted" style="text-align:center">${needGoal ? 'Fixe d\'abord un objectif de poids.' : `${fmt(p.value)} / ${fmt(p.target)}${t.unit ? ' ' + t.unit : ''}`}</div>`}`);
 }
 
+function sheetBody(id) {
+  const b = state.body.find((x) => x.id === id); if (!b) return;
+  const val = (n) => (n == null ? '' : String(n).replace('.', ','));
+  openSheet(`
+    <header><h3>${new Date(b.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
+    <div class="grid2">
+      <label>Poids (kg)<input type="text" inputmode="decimal" id="eb-w" value="${val(b.weight)}"></label>
+      <label>Tour de taille (cm)<input type="text" inputmode="decimal" id="eb-t" value="${val(b.waist)}"></label>
+    </div>
+    <div id="eb-err" class="small" style="color:var(--danger)"></div>
+    <button class="btn primary block" id="eb-save">Enregistrer</button>
+    <button class="btn danger block" id="eb-del">Supprimer cette mesure</button>`);
+  $('#eb-save').addEventListener('click', async () => {
+    const w = parseNumber($('#eb-w').value), t = parseNumber($('#eb-t').value);
+    if (Number.isNaN(w) || Number.isNaN(t) || (w == null && t == null)) { $('#eb-err').textContent = 'Indique un poids ou un tour de taille (nombre).'; return; }
+    if ((w != null && (w < 30 || w > 300)) || (t != null && (t < 40 || t > 200))) { $('#eb-err').textContent = 'Valeur peu plausible : vérifie la saisie.'; return; }
+    editBody(state.body, id, { weight: w, waist: t });
+    await persist(); closeSheet(); render(); toast('Mesure modifiée');
+  });
+  $('#eb-del').addEventListener('click', async () => {
+    const r = removeBodyRow(state, id); if (!r) return;
+    await persist(); closeSheet(); render(); toast('Mesure supprimée', 'remove', async () => { r.undo(); await persist(); render(); });
+  });
+}
+
 function sheetGoal() {
   const s = state.settings, firstW = state.body.find((b) => b.weight != null)?.weight ?? null;
   const val = (n) => (n == null ? '' : String(n).replace('.', ','));
@@ -645,6 +673,7 @@ function renderTrack() {
       <div class="stat"><span class="small muted">Dernier poids</span><b>${last ? fmtKg(last.value) + ' kg' : '—'}</b></div>
       <div class="stat"><span class="small muted">Depuis la 1re pesée</span><b>${last && first && last !== first ? delta(last.value, first.value) : '—'}</b></div>
       <div class="stat"><span class="small muted">Sur 7 jours</span><b>${last && ago7 && ago7 !== last ? delta(last.value, ago7.value) : '—'}</b></div>
+      <div class="stat"><span class="small muted">Jours saisis (7 j)</span><b>${ws.days} / 7</b></div>
       <div class="stat"><span class="small muted">Jours dans le budget (7 j)</span><b>${ws.days ? `${ws.ok} / ${ws.days}` : '—'}</b></div>
       <div class="stat"><span class="small muted">Moyenne kcal (7 j)</span><b>${ws.days ? ws.kcal : '—'}</b></div>
       <div class="stat"><span class="small muted">Moyenne protéines (7 j)</span><b>${ws.days ? fmt(ws.prot) + ' g' : '—'}</b></div>
@@ -652,10 +681,10 @@ function renderTrack() {
     ${recapHTML()}
     ${trophiesHTML(st)}
     ${recent.length ? `<h2>Dernières mesures</h2><div class="list">${recent.map((b) => `
-      <button type="button" class="item" data-action="body-del" data-id="${esc(b.id)}">
+      <button type="button" class="item" data-action="body-edit" data-id="${esc(b.id)}">
         <span>${new Date(b.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
         <span class="muted">${b.weight != null ? fmtKg(b.weight) + ' kg' : ''}${b.weight != null && b.waist != null ? ' · ' : ''}${b.waist != null ? fmtKg(b.waist) + ' cm' : ''}</span>
-      </button>`).join('')}</div><p class="small muted">Touche une ligne pour la supprimer.</p>` : ''}`;
+      </button>`).join('')}</div><p class="small muted">Touche une ligne pour la corriger ou la supprimer.</p>` : ''}`;
   $('#b-save').addEventListener('click', async () => {
     const date = $('#b-date').value || today, w = parseNumber($('#b-w').value), t = parseNumber($('#b-t').value);
     if (Number.isNaN(w) || Number.isNaN(t) || (w == null && t == null)) { $('#b-err').textContent = 'Indique un poids ou un tour de taille (nombre).'; return; }
@@ -1328,23 +1357,27 @@ function sheetQuantity(foodId, meal) {
   upd();
 }
 
-function sheetQuick(meal, entry) {
+function sheetQuick(meal, entry, preset = '') {
   openSheet(`
     <header><h3>${entry ? 'Modifier' : 'Saisie rapide'}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
-    <label>Description<input type="text" id="ql" value="${esc(entry?.label ?? '')}" placeholder="Cantine midi, restaurant…" autocomplete="off"></label>
+    <label>Description<input type="text" id="ql" value="${esc(entry?.label ?? preset)}" placeholder="Cantine midi, restaurant…" autocomplete="off"></label>
     <div class="grid2">
       <label>Kcal<input type="text" inputmode="decimal" id="qk" value="${entry ? entry.kcal : ''}"></label>
       <label>Protéines (g)<input type="text" inputmode="decimal" id="qp" value="${entry ? String(entry.prot).replace('.', ',') : ''}"></label>
+    </div>
+    <div class="grid2">
+      <label>Glucides (g, facultatif)<input type="text" inputmode="decimal" id="qc" value="${entry && entry.carbs ? String(entry.carbs).replace('.', ',') : ''}"></label>
+      <label>Lipides (g, facultatif)<input type="text" inputmode="decimal" id="ql2" value="${entry && entry.fat ? String(entry.fat).replace('.', ',') : ''}"></label>
     </div>
     <label>Fibres (g, facultatif)<input type="text" inputmode="decimal" id="qf" value="${entry && entry.fiber ? String(entry.fiber).replace('.', ',') : ''}"></label>
     <div id="qerr" class="small" style="color:var(--danger)"></div>
     <button class="btn primary block" id="confirm">${entry ? 'Enregistrer' : 'Ajouter'}</button>`);
   $('#confirm').addEventListener('click', async () => {
-    const k = parseNumber($('#qk').value), p = parseNumber($('#qp').value), fb = parseNumber($('#qf').value);
-    if (!(k >= 0) || Number.isNaN(p) || Number.isNaN(fb)) { $('#qerr').textContent = 'Kcal obligatoires (nombre). Protéines et fibres : nombre ou vide.'; return; }
+    const k = parseNumber($('#qk').value), p = parseNumber($('#qp').value), fb = parseNumber($('#qf').value), c = parseNumber($('#qc').value), fat = parseNumber($('#ql2').value);
+    if (!(k >= 0) || Number.isNaN(p) || [fb, c, fat].some(Number.isNaN)) { $('#qerr').textContent = 'Kcal obligatoires (nombre). Les autres champs : nombre ou vide.'; return; }
     const label = $('#ql').value.trim() || 'Repas';
-    if (entry) Object.assign(entry, { label, kcal: k, prot: p ?? 0, fiber: fb ?? 0 });
-    else state.entries.push({ id: uid(), date, meal, foodId: null, label, grams: null, kcal: k, prot: p ?? 0, carbs: 0, sugars: 0, fat: 0, fiber: fb ?? 0 });
+    if (entry) Object.assign(entry, { label, kcal: k, prot: p ?? 0, carbs: c ?? 0, fat: fat ?? 0, fiber: fb ?? 0 });
+    else state.entries.push({ id: uid(), date, meal, foodId: null, label, grams: null, kcal: k, prot: p ?? 0, carbs: c ?? 0, sugars: 0, fat: fat ?? 0, fiber: fb ?? 0 });
     if (!entry) markNew(); await persist(); closeSheet(); render(); toast(entry ? 'Modifié' : 'Ajouté');
   });
 }
@@ -1519,13 +1552,14 @@ document.addEventListener('click', (e) => {
     close: closeSheet,
     pick: () => sheetQuantity(id, meal),
     quick: () => sheetQuick(meal),
+    'quick-missed': () => sheetQuick('diner', null, 'Jour non suivi (estimation)'),
     'quick-edit': () => sheetQuick(null, state.entries.find((x) => x.id === id)),
     'entry-menu': () => sheetEntryMenu(id),
     'food-new': () => sheetFood(null),
     'food-new-from-add': () => sheetFood(null, meal),
     'food-edit': () => sheetFood(id),
     export: onExport,
-    'body-del': async () => { if (!confirm('Supprimer cette mesure ?')) return; state.body = state.body.filter((b) => b.id !== id); await persist(); render(); toast('Mesure supprimée', 'remove'); },
+    'body-edit': () => sheetBody(id),
     'idea-add': () => logIdea(Number(el.dataset.i)),
     goal: sheetGoal,
     trophy: () => sheetTrophy(id),
@@ -1562,10 +1596,12 @@ document.addEventListener('click', (e) => {
 /* ---------- Mises à jour (les données ne sont jamais touchées) ---------- */
 async function forceUpdate() {
   toast('Recherche de la dernière version…', null);
+  // L'appli s'ouvre depuis le cache : le vider sans réseau la rendrait inutilisable.
+  try { if (!(await fetch('sw.js', { cache: 'no-store' })).ok) throw new Error(); } catch (_) { toast('Pas de connexion : réessaie plus tard', 'error'); return; }
   try {
-    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
-    await Promise.all(regs.map((r) => r.unregister()));
-    if (window.caches) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    await reg?.unregister();
+    if (window.caches) await Promise.all((await caches.keys()).filter((k) => !k.startsWith('muscu-')).map((k) => caches.delete(k)));
   } catch (_) { /* on recharge quand même */ }
   location.reload();
 }
