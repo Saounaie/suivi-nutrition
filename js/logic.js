@@ -148,54 +148,12 @@ export function validateState(raw) {
   return { v: 1, settings, foods, entries, stock, body, trophies, meals, profile: cleanProfile(raw.profile) };
 }
 
-/** Aliments les plus utilisés ces 30 derniers jours (puis les plus récents), pour les proposer en premier. */
-export function recentFoods(entries, foods, today, max = 8) {
-  const from = shiftDate(today, -30);
-  const use = new Map();
-  for (const e of entries) {
-    if (!e.foodId || e.date < from) continue;
-    const u = use.get(e.foodId) || { count: 0, last: '' };
-    u.count++;
-    if (e.date > u.last) u.last = e.date;
-    use.set(e.foodId, u);
-  }
-  const byId = new Map(foods.map((f) => [f.id, f]));
-  return [...use]
-    .filter(([id]) => byId.has(id))
-    .sort((a, b) => b[1].count - a[1].count || b[1].last.localeCompare(a[1].last))
-    .slice(0, max)
-    .map(([id]) => byId.get(id));
-}
-
-/**
- * Sections du choix d'aliment (sans recherche), sans doublon :
- * Récents (derniers saisis, le plus récent d'abord), Fréquents (les plus saisis sur 30 jours),
- * Dans mon stock (quantité > 0), puis tous les autres par ordre alphabétique.
- */
-export function pickerSections(entries, foods, stock, today, { recent = 5, frequent = 5 } = {}) {
-  const byId = new Map(foods.map((f) => [f.id, f]));
-  const lastSeen = new Map();
-  entries.forEach((e, i) => {
-    if (!e.foodId || !byId.has(e.foodId)) return;
-    const prev = lastSeen.get(e.foodId);
-    if (!prev || e.date > prev.date || (e.date === prev.date && i > prev.i)) lastSeen.set(e.foodId, { date: e.date, i });
-  });
-  const rec = [...lastSeen].sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].i - a[1].i).slice(0, recent).map(([id]) => byId.get(id));
-  const taken = new Set(rec.map((f) => f.id));
-  const freq = recentFoods(entries, foods, today, recent + frequent).filter((f) => !taken.has(f.id)).slice(0, frequent);
-  freq.forEach((f) => taken.add(f.id));
-  const inStock = searchFoods(foods, '').filter((f) => !taken.has(f.id) && stockOf(stock, f.id) > 0);
-  inStock.forEach((f) => taken.add(f.id));
-  const others = searchFoods(foods, '').filter((f) => !taken.has(f.id));
-  return { recent: rec, frequent: freq, stock: inStock, others };
-}
-
 /**
  * Liste complète d'une catégorie du choix d'aliment (vue plein écran).
- * kind : 'recent' (déjà utilisés, du plus récent au plus ancien), 'frequent' (les plus utilisés sur 90 jours),
- * 'stock' (en stock, A-Z) ou 'all' (tous, A-Z). Contrairement à pickerSections, un aliment peut apparaître dans plusieurs catégories.
+ * kind : 'recent' (déjà utilisés, du plus récent au plus ancien), 'stock' (en stock, A-Z) ou 'all' (tous, A-Z).
+ * Un aliment peut apparaître dans plusieurs catégories.
  */
-export function pickerCategory(kind, entries, foods, stock, today) {
+export function pickerCategory(kind, entries, foods, stock) {
   const byId = new Map(foods.map((f) => [f.id, f]));
   if (kind === 'recent') {
     const last = new Map();
@@ -205,16 +163,6 @@ export function pickerCategory(kind, entries, foods, stock, today) {
       if (!p || e.date > p.date || (e.date === p.date && i > p.i)) last.set(e.foodId, { date: e.date, i });
     });
     return [...last].sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].i - a[1].i).map(([id]) => byId.get(id));
-  }
-  if (kind === 'frequent') {
-    const from = shiftDate(today, -90), use = new Map();
-    for (const e of entries) {
-      if (!e.foodId || !byId.has(e.foodId) || e.date < from) continue;
-      const u = use.get(e.foodId) || { count: 0, last: '' };
-      u.count++; if (e.date > u.last) u.last = e.date;
-      use.set(e.foodId, u);
-    }
-    return [...use].sort((a, b) => b[1].count - a[1].count || b[1].last.localeCompare(a[1].last)).map(([id]) => byId.get(id));
   }
   if (kind === 'stock') return searchFoods(foods, '').filter((f) => stockOf(stock, f.id) > 0);
   return searchFoods(foods, '');

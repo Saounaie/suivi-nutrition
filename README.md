@@ -12,6 +12,8 @@ Appli perso (PWA pour iPhone) de suivi des calories et macros, avec stock du fri
 ## Développement
 - `npm test` : tests de la logique, sans dépendance. GitHub Actions les lance à chaque PR.
 - Pas d'étape de build : ouvrir `index.html` via un petit serveur statique (`python3 -m http.server`).
+- `js/app.js` : démarrage et actions des boutons. `js/ui/` : un module par écran, plus `dom.js` (briques d'interface) et `store.js` (état partagé). `js/*.js` : logique pure et accès aux données, testés.
+- Tout nouveau fichier JS doit être ajouté à `FILES` dans `sw.js` (un test le vérifie), car l'appli s'ouvre depuis le cache.
 - À chaque déploiement, incrémenter `VERSION` dans `sw.js` ET `APP_VERSION` dans `js/version.js`.
 
 Données produits : [Open Food Facts](https://world.openfoodfacts.org) (licence ODbL).
