@@ -1,6 +1,6 @@
 // Ajouter au journal : choix d'un aliment, quantité, saisie rapide.
 import {
-  MEALS, deductStock, lastGrams, macrosFor, parseNumber, pickerCategory, searchFoods, shiftDate, stockOf, uid,
+  MEALS, deductStock, lastGrams, macrosFor, parseEstimate, parseNumber, pickerCategory, searchFoods, shiftDate, stockOf, uid,
 } from '../logic.js';
 import { $, closeSheet, esc, fmt, openSheet, searchMode, sheet, svgIco, toast } from './dom.js';
 import { markNew } from './journal.js';
@@ -158,6 +158,9 @@ export function sheetQuick(meal, entry, preset = '') {
   openSheet(`
     <header><h3>${entry ? 'Modifier' : 'Saisie rapide'}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
     ${entry ? '' : dayNote()}
+    <button type="button" class="btn block" id="qpaste">Coller l'estimation de Claude</button>
+    <label id="qpaste-box" hidden>Colle le texte ici<textarea id="qpaste-txt" placeholder="780 kcal, 54 g de protéines, 40 g de glucides…"></textarea></label>
+    <div id="qpaste-msg" class="small muted" role="status" hidden></div>
     <label>Description<input type="text" id="ql" value="${esc(entry?.label ?? preset)}" placeholder="Cantine midi, restaurant…" autocomplete="off"></label>
     <div class="grid2">
       <label>Kcal<input type="text" inputmode="decimal" id="qk" value="${entry ? entry.kcal : ''}"></label>
@@ -170,6 +173,25 @@ export function sheetQuick(meal, entry, preset = '') {
     <label>Fibres (g, facultatif)<input type="text" inputmode="decimal" id="qf" value="${entry && entry.fiber ? String(entry.fiber).replace('.', ',') : ''}"></label>
     <div id="qerr" class="small" style="color:var(--danger)"></div>
     <button class="btn primary block" id="confirm">${entry ? 'Enregistrer' : 'Ajouter'}</button>`);
+  const fill = (text) => {
+    const r = parseEstimate(text), info = $('#qpaste-msg');
+    info.hidden = false;
+    if (!r) { info.textContent = 'Pas de kcal trouvées dans ce texte : copie le message de Claude avec les valeurs.'; return false; }
+    const put = (id, v) => { $(id).value = v == null ? '' : String(v).replace('.', ','); };
+    if (r.label) $('#ql').value = r.label;
+    put('#qk', r.kcal); put('#qp', r.prot); put('#qc', r.carbs); put('#ql2', r.fat); put('#qf', r.fiber);
+    const missing = [['prot', 'protéines'], ['carbs', 'glucides'], ['fat', 'lipides'], ['fiber', 'fibres']].filter(([key]) => r[key] == null).map(([, l]) => l);
+    info.textContent = missing.length ? `Vérifie les valeurs. Pas trouvé : ${missing.join(', ')}.` : 'Les 5 valeurs sont remplies : vérifie, puis valide.';
+    return true;
+  };
+  // Lecture directe si l'iPhone l'autorise (il affiche une bulle « Coller »), sinon une zone de texte.
+  $('#qpaste').addEventListener('click', async () => {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch (_) { /* refusé : zone de texte */ }
+    if (!$('#qpaste') || (text && fill(text))) return;
+    $('#qpaste-box').hidden = false; $('#qpaste-txt').focus();
+  });
+  $('#qpaste-txt').addEventListener('input', (e) => { if (fill(e.target.value)) $('#qpaste-box').hidden = true; });
   $('#confirm').addEventListener('click', async () => {
     const k = parseNumber($('#qk').value), p = parseNumber($('#qp').value), fb = parseNumber($('#qf').value), c = parseNumber($('#qc').value), fat = parseNumber($('#ql2').value);
     if (!(k >= 0) || Number.isNaN(p) || [fb, c, fat].some(Number.isNaN)) { $('#qerr').textContent = 'Kcal obligatoires (nombre). Les autres champs : nombre ou vide.'; return; }

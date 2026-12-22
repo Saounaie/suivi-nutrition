@@ -357,30 +357,51 @@ export function daysSinceMeasure(body, field, today) {
 }
 
 /* ---------- Idées de repas à partir du stock ---------- */
-const defaultGrams = (f) => (f.portions[0] ? f.portions[0].grams : 100);
+/**
+ * Repas enregistrés faisables maintenant : chaque aliment est en stock en quantité suffisante et le total tient
+ * dans les kcal restantes. Les plus proches des protéines qui manquent d'abord.
+ */
+export function feasibleMeals(meals, foods, stock, kcalLeft, protLeft, max = 3) {
+  const byId = new Map(foods.map((f) => [f.id, f]));
+  const out = [];
+  for (const m of meals) {
+    const need = new Map();
+    for (const i of m.items) need.set(i.foodId, (need.get(i.foodId) || 0) + i.grams);
+    if (!need.size || [...need].some(([id, g]) => !byId.has(id) || stockOf(stock, id) < g)) continue;
+    const t = totals(m.items.map((i) => macrosFor(byId.get(i.foodId).per100, i.grams)));
+    if (t.kcal <= kcalLeft) out.push({ meal: m, kcal: t.kcal, prot: t.prot });
+  }
+  const goal = Math.max(protLeft, 0);
+  return out.sort((a, b) => Math.abs(a.prot - goal) - Math.abs(b.prot - goal)).slice(0, max);
+}
 
-/** Propose jusqu'à `max` repas (1 ou 2 aliments en stock, portions habituelles) qui tiennent dans les kcal restantes et aident à atteindre les protéines. */
-export function suggestMeals(stock, foods, kcalLeft, protLeft, max = 3) {
-  if (kcalLeft < 150) return [];
-  const cands = [];
-  for (const f of foods) {
-    if (f.per100.kcal == null) continue;
-    const grams = defaultGrams(f);
-    if (stockOf(stock, f.id) < grams) continue;
-    cands.push({ food: f, grams, m: macrosFor(f.per100, grams) });
-  }
-  const combos = [];
-  for (let i = 0; i < cands.length; i++) {
-    combos.push([cands[i]]);
-    for (let j = i + 1; j < cands.length; j++) combos.push([cands[i], cands[j]]);
-  }
-  const min = Math.min(0.35 * kcalLeft, 200);
-  const scored = combos
-    .map((items) => ({ items, kcal: items.reduce((a, c) => a + c.m.kcal, 0), prot: Math.round(items.reduce((a, c) => a + c.m.prot, 0) * 10) / 10 }))
-    .filter((c) => c.kcal <= kcalLeft && c.kcal >= min)
-    .map((c) => ({ ...c, score: -Math.abs(c.prot - Math.min(Math.max(protLeft, 0), 40)) - Math.abs(c.kcal - 0.8 * kcalLeft) / 20 }))
-    .sort((a, b) => b.score - a.score || a.items.length - b.items.length);
-  return scored.slice(0, max);
+/* ---------- Coller une estimation ---------- */
+/**
+ * Lit une estimation de repas écrite en texte (« 780 kcal, 54 g de protéines… », liste à puces, « ~520 kcal / 22 g »).
+ * Renvoie { label, kcal, prot, carbs, fat, fiber } avec null pour ce qui est absent, ou null sans kcal.
+ * Si le texte contient plusieurs estimations, la première est retenue.
+ */
+export function parseEstimate(text) {
+  const t = String(text || '').replace(/[*_`|]/g, ' ').replace(/[\u00a0\u202f]/g, ' ').replace(/(\d) (\d{3})(?!\d)/g, '$1$2')
+    .replace(/± *\d+ *kcal/gi, ' '); // marge d'erreur, pas une valeur
+  const num = (m) => (m ? Number(m[1].replace(',', '.')) : null);
+  const N = '(\\d+(?:[.,]\\d+)?)';
+  const k = t.match(new RegExp(`${N} *(?:kcal|calories)`, 'i')) || t.match(new RegExp(`(?:kcal|calories|énergie)[ :=~≈]*${N}`, 'i'));
+  if (!k) return null;
+  const names = { prot: 'prot[a-zé]*\\.?', carbs: 'glucides?', fat: 'lipides?', fiber: 'fibres?' };
+  const any = Object.values(names).join('|');
+  // « 54 g de protéines » ou « Protéines 54 g » : l'ordre du premier couple vaut pour tout le texte.
+  const first = t.search(new RegExp(any, 'i')), firstG = t.search(/\d+(?:[.,]\d+)? *g\b/i);
+  const nameFirst = first >= 0 && (firstG < 0 || first < firstG);
+  const find = (name) => {
+    const before = new RegExp(`${N} *g? *(?:de |d'|d’)?(?:${name})`, 'i'), after = new RegExp(`(?:${name})(?: *\\(g\\))?[ :=~≈]*${N}`, 'i');
+    return num(nameFirst ? t.match(after) || t.match(before) : t.match(before) || t.match(after));
+  };
+  const out = { label: (t.match(/«\s*([^»\n]+?)\s*»/) || [])[1]?.trim() || '', kcal: Math.round(num(k)) };
+  for (const [key, name] of Object.entries(names)) out[key] = find(name);
+  // Forme courte « 520 kcal / 22 g » : le second nombre est toujours les protéines.
+  if (out.prot == null) out.prot = num(t.match(new RegExp(`kcal *[/·] *~?${N} *g?(?! *(?:de |d'|d’)?(?:${any}))`, 'i')));
+  return out;
 }
 
 /**

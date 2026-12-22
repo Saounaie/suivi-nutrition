@@ -1,5 +1,5 @@
 // Cache minimal pour l'usage hors ligne (les caches « muscu- » appartiennent à l'appli Muscu et ne sont pas touchés). Incrémenter VERSION à chaque déploiement.
-const VERSION = 'v22';
+const VERSION = 'v23';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/motivation.js', 'js/profile.js', 'js/store.js', 'js/seed.js', 'js/off.js', 'js/sync.js', 'js/sound.js', 'js/version.js', 'js/scanner.js', 'js/ui/add.js', 'js/ui/dom.js', 'js/ui/foods.js', 'js/ui/fridge.js', 'js/ui/journal.js', 'js/ui/meals.js', 'js/ui/motivation.js', 'js/ui/profile.js', 'js/ui/router.js', 'js/ui/scan.js', 'js/ui/settings.js', 'js/ui/store.js', 'js/ui/synchro.js', 'js/ui/track.js', 'vendor/zxing-library-0.21.3.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png'];
 
 // « reload » : ne jamais précacher une copie périmée du cache HTTP.
