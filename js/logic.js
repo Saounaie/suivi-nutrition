@@ -496,3 +496,20 @@ export function foodCategory(name) {
   const n = String(name ?? '').toLowerCase();
   return CATEGORY_WORDS.find(([, re]) => re.test(n))?.[0] ?? 'autre';
 }
+
+export const usualGrams = (entries, food) => lastGrams(entries, food.id) ?? food.portions?.[0]?.grams ?? 100;
+
+/** Filtres des listes d'aliments : chaque famille appartient à un seul filtre. */
+export const FOOD_GROUPS = [
+  { id: 'tous', label: 'Tous' },
+  { id: 'viandes', label: 'Viandes', cats: ['viande'] },
+  { id: 'feculents', label: 'Féculents', cats: ['feculent', 'patate'] },
+  { id: 'laitiers', label: 'Œufs, laitiers', cats: ['laitier', 'oeuf'] },
+  { id: 'plats', label: 'Plats', cats: ['plat'] },
+  { id: 'autres', label: 'Autres', cats: ['boisson', 'sauce', 'autre'] },
+];
+
+export function filterGroup(foods, groupId) {
+  const cats = FOOD_GROUPS.find((g) => g.id === groupId)?.cats;
+  return cats ? foods.filter((f) => cats.includes(foodCategory(f.name))) : foods;
+}

@@ -1,39 +1,45 @@
 // Écran Frigo : stock, courses, idées de repas.
 import {
-  MACROS, ZONES, addStock, daysLeft, feasibleMeals, macrosFor, parseNumber, remaining, removeStockLine, searchFoods,
+  MACROS, ZONES, addStock, daysLeft, feasibleMeals, filterGroup, macrosFor, parseNumber, remaining, removeStockLine, searchFoods,
   stockOf, todayISO, totals,
 } from '../logic.js';
-import { $, chevIco, closeSheet, esc, fmt, openSheet, searchMode, toast, view } from './dom.js';
+import { SCAN_ICO } from './add.js';
+import { $, chevIco, closeSheet, esc, fmt, openSheet, searchMode, svgIco, toast, view } from './dom.js';
 import { render } from './router.js';
+import { addButton, foodLine, groupChips } from './rows.js';
 import { foodById, persist, state } from './store.js';
 
-function dlcPill(dlc) {
-  const d = daysLeft(dlc, todayISO());
-  if (d == null) return '';
-  if (d < 0) return '<span class="pill red">DLC dépassée</span>';
-  if (d <= 2) return `<span class="pill warn">DLC ${d === 0 ? "aujourd'hui" : 'dans ' + d + ' j'}</span>`;
-  return `<span class="pill">DLC ${new Date(dlc + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>`;
+let zoneTab = null, stockGroup = 'tous', coursesGroup = 'tous';
+const shortDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+
+/** Quantité restante et DLC, à droite de la ligne : ce qui distingue le Frigo de la liste d'aliments. */
+function stockSide(x) {
+  const d = daysLeft(x.dlc, todayISO());
+  const dlc = d == null ? '' : d < 0 ? '<small class="red">dépassée</small>' : `<small class="${d <= 2 ? 'soon' : ''}">${d === 0 ? "aujourd'hui" : shortDate(x.dlc)}</small>`;
+  return `<span class="qt"><b>${fmt(x.grams)} g</b>${dlc}</span>`;
 }
 
 export function renderStock() {
   const items = state.stock.map((x) => ({ ...x, food: foodById(x.foodId) })).filter((x) => x.food);
   const soon = items.filter((x) => { const d = daysLeft(x.dlc, todayISO()); return d != null && d <= 2; })
     .sort((a, b) => a.dlc.localeCompare(b.dlc));
-  const zones = ZONES.map((z) => {
-    const list = items.filter((x) => x.zone === z.id).sort((a, b) => a.food.name.localeCompare(b.food.name, 'fr'));
-    if (!list.length) return '';
-    return `<h2>${z.label}</h2><div class="list">${list.map((x) => `
-      <button type="button" class="item" data-action="stock-edit" data-id="${esc(x.id)}">
-        <span>${esc(x.food.name)}<br><span class="sub">${fmt(x.grams)} g${x.food.per100.kcal != null ? ' · ' + Math.round(x.food.per100.kcal * x.grams / 100) + ' kcal en stock' : ''}</span></span>
-        ${dlcPill(x.dlc)}
-      </button>`).join('')}</div>`;
-  }).join('');
+  const count = (z) => items.filter((x) => x.zone === z).length;
+  if (!zoneTab || (!count(zoneTab) && items.length)) zoneTab = ZONES.find((z) => count(z.id))?.id ?? ZONES[0].id;
+  const inZone = items.filter((x) => x.zone === zoneTab).sort((a, b) => a.food.name.localeCompare(b.food.name, 'fr'));
+  const shown = filterGroup(inZone.map((x) => ({ ...x, name: x.food.name })), stockGroup);
   view.innerHTML = `
     <div class="row between"><h1>Frigo</h1><button class="btn primary" data-action="courses">+ Courses</button></div>
     ${soon.length ? `<div class="alert ${soon.some((x) => daysLeft(x.dlc, todayISO()) < 0) ? 'red' : ''}">À consommer vite : ${soon.map((x) => esc(x.food.name)).join(', ')}</div>` : ''}
-    ${zones || '<div class="card muted" style="margin-top:16px">Ton stock est vide. Touche « + Courses » pour ajouter ce que tu viens d\'acheter.</div>'}
+    ${items.length ? `
+      <div class="seg zones">${ZONES.map((z) => `<button type="button" class="${z.id === zoneTab ? 'on' : ''}" data-zone-tab="${z.id}">${z.label} · ${count(z.id)}</button>`).join('')}</div>
+      ${groupChips(stockGroup)}
+      <div class="small muted list-note">En stock · valeurs pour 100 g</div>
+      <div class="list tight">${shown.map((x) => foodLine(x.food, x.food.per100, { attrs: `data-action="stock-edit" data-id="${esc(x.id)}"`, side: stockSide(x) })).join('') || '<div class="item"><span class="sub">Rien ici avec ce filtre.</span></div>'}</div>`
+    : '<div class="card muted" style="margin-top:16px">Ton stock est vide. Touche « + Courses » pour ajouter ce que tu viens d\'acheter.</div>'}
     ${ideasHTML()}
     <p class="small muted" style="margin-top:18px">Quand tu ajoutes un repas, la quantité est retirée du stock automatiquement (frigo d'abord, puis placard et congélateur).</p>`;
+  view.querySelector('.zones')?.addEventListener('click', (e) => { const b = e.target.closest('[data-zone-tab]'); if (b) { zoneTab = b.dataset.zoneTab; renderStock(); } });
+  view.querySelector('.filters')?.addEventListener('click', (e) => { const b = e.target.closest('[data-group]'); if (b) { stockGroup = b.dataset.group; renderStock(); } });
 }
 
 /** Repas enregistrés faisables avec le stock et les kcal restantes. */
@@ -127,20 +133,22 @@ export function sheetCourses(zone = 'frigo', picked = null) {
   }
   openSheet(`
     <header><h3>Courses</h3><button class="icon-btn" data-action="close">Terminé</button></header>
-    <div class="stack search-hide">
-      <div class="small muted">Choisis un produit, indique la quantité, et enchaîne.</div>
-      <button class="btn primary block" data-action="scan" data-mode="courses" data-zone="${zone}">Scanner un code-barres</button>
-      <button class="btn block" data-action="food-new-courses" data-zone="${zone}">+ Nouvel aliment</button>
+    <div class="search-row">
+      <input type="search" id="cq" placeholder="Rechercher un produit…" aria-label="Rechercher un produit" autocomplete="off">
+      <button type="button" class="scan-btn" data-action="scan" data-mode="courses" data-zone="${zone}" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button>
     </div>
-    <input type="search" id="cq" placeholder="Rechercher un produit…" aria-label="Rechercher un produit" autocomplete="off">
-    <div class="list" id="clist"></div>`);
-  const input = $('#cq'), list = $('#clist');
+    <div class="search-hide" id="cfilters"></div>
+    <div class="list tight" id="clist"></div>
+    <button class="btn block search-hide" data-action="food-new-courses" data-zone="${zone}">+ Nouvel aliment</button>`);
+  const input = $('#cq'), list = $('#clist'), filters = $('#cfilters');
   const draw = () => {
-    list.innerHTML = searchFoods(state.foods, input.value).map((f) => `
-      <button type="button" class="item" data-action="courses-pick" data-id="${esc(f.id)}" data-zone="${zone}">
-        <span>${esc(f.name)}<br><span class="sub">${fmt(stockOf(state.stock, f.id))} g en stock</span></span>
-      </button>`).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
+    filters.innerHTML = groupChips(coursesGroup);
+    list.innerHTML = filterGroup(searchFoods(state.foods, input.value), coursesGroup).map((f) => {
+      const st = stockOf(state.stock, f.id), attrs = `data-action="courses-pick" data-id="${esc(f.id)}" data-zone="${zone}"`;
+      return foodLine(f, f.per100, { attrs, extra: st > 0 ? `<em class="has">${fmt(st)} g</em>` : '', button: addButton(attrs, `Ajouter ${f.name} au stock`) });
+    }).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>';
   };
+  filters.addEventListener('click', (e) => { const b = e.target.closest('[data-group]'); if (b) { coursesGroup = b.dataset.group; draw(); } });
   input.addEventListener('input', draw); draw();
   searchMode(input);
 }

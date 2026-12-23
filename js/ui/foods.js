@@ -1,14 +1,16 @@
 // Écran Aliments et fiche d'un aliment.
-import { parseNumber, reconcileEntries, searchFoods, uid } from '../logic.js';
+import { filterGroup, parseNumber, reconcileEntries, searchFoods, uid } from '../logic.js';
 import { isSeedFood } from '../seed.js';
 import { SCAN_ICO, sheetQuantity } from './add.js';
-import { $, closeSheet, esc, fmt, openSheet, svgIco, toast, view } from './dom.js';
+import { $, chevIco, closeSheet, esc, fmt, openSheet, svgIco, toast, view } from './dom.js';
 import { sheetCourses } from './fridge.js';
 import { renderSavedMeals } from './meals.js';
 import { render } from './router.js';
+import { foodLine, groupChips } from './rows.js';
 import { foodById, persist, state } from './store.js';
 
 let query = '';
+let group = 'tous';
 let foodsView = 'foods'; // onglet Aliments : 'foods' ou 'meals' (repas enregistrés)
 export const setFoodsView = (v) => { foodsView = v; };
 
@@ -21,23 +23,23 @@ export const foodsSeg = () => `<div class="seg" style="margin-top:14px">
 
 export function renderFoods() {
   if (foodsView === 'meals') { renderSavedMeals(); return; }
-  const foods = searchFoods(state.foods, query);
+  const foods = filterGroup(searchFoods(state.foods, query), group);
   view.innerHTML = `
     <div class="row between"><h1>Aliments</h1><div class="row"><button class="btn btn-ico" data-action="scan" data-mode="catalog" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button><button class="btn primary" data-action="food-new">+ Nouveau</button></div></div>
     ${foodsSeg()}
-    <label style="margin-top:14px">Rechercher<input type="search" id="q" value="${esc(query)}" placeholder="poulet, frites, code-barres…" autocomplete="off"></label>
+    <input type="search" id="q" class="list-search" value="${esc(query)}" placeholder="Rechercher : poulet, frites, code-barres" aria-label="Rechercher" autocomplete="off">
+    ${groupChips(group)}
     ${seedCleanable().length ? `<div class="alert"><b>${seedCleanable().length} aliment${seedCleanable().length > 1 ? 's' : ''} d'exemple</b> créé${seedCleanable().length > 1 ? 's' : ''} automatiquement par les premières versions.<br><button class="btn block" style="margin-top:10px" data-action="clean-seed">Les supprimer (ceux que tu n'as jamais utilisés)</button></div>` : ''}
-    <h2>${foods.length} aliment${foods.length > 1 ? 's' : ''}</h2>
-    <div class="list">
-      ${foods.map((f) => `
-        <button type="button" class="item" data-action="food-edit" data-id="${esc(f.id)}">
-          <span>${esc(f.name)}${f.brand ? ` <span class="muted">· ${esc(f.brand)}</span>` : ''}<br>
-            <span class="sub">${fmt(f.per100.kcal)} kcal · ${fmt(f.per100.prot)} g prot /100 g</span></span>
-          ${f.per100.kcal == null || f.per100.prot == null ? '<span class="pill warn">à compléter</span>' : ''}
-        </button>`).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>'}
+    <div class="small muted list-note">${foods.length} aliment${foods.length > 1 ? 's' : ''} · valeurs pour 100 g</div>
+    <div class="list tight">
+      ${foods.map((f) => foodLine(f, f.per100, {
+    attrs: `data-action="food-edit" data-id="${esc(f.id)}"`,
+    side: f.per100.kcal == null || f.per100.prot == null ? '<span class="pill warn">à compléter</span>' : chevIco,
+  })).join('') || '<div class="item"><span class="sub">Aucun résultat</span></div>'}
     </div>`;
   const q = $('#q');
   q.addEventListener('input', () => { query = q.value; const pos = q.selectionStart; renderFoods(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
+  view.querySelector('.filters').addEventListener('click', (e) => { const b = e.target.closest('[data-group]'); if (b) { group = b.dataset.group; renderFoods(); } });
 }
 
 export function sheetFood(id, afterMeal, afterZone, prefill) {
@@ -75,6 +77,9 @@ export function sheetFood(id, afterMeal, afterZone, prefill) {
     const dup = barcode && state.foods.find((x) => x.barcode === barcode && x.id !== id);
     if (dup) { $('#ferr').textContent = `Ce code-barres est déjà utilisé par « ${dup.name} ».`; return; }
     const data = { name, brand: $('#fb').value.trim(), barcode, per100, portions, note: $('#fnote').value.trim(), source: f.source === 'off' ? 'off' : 'manual' };
+    // La photo suit le produit : à rechercher à nouveau si le code-barres change.
+    if (f.image !== undefined && barcode === (f.barcode || '')) data.image = f.image;
+    else if (id) delete f.image;
     let updated = 0, newId = null;
     if (id) { Object.assign(f, data); updated = reconcileEntries(state.entries, state.foods); } else { newId = uid(); state.foods.push({ id: newId, ...data }); }
     await persist(); closeSheet(); render(); toast(updated ? `Enregistré · ${updated} repas mis à jour` : 'Enregistré');

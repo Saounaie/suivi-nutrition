@@ -1,47 +1,37 @@
 // Ajouter au journal : choix d'un aliment, quantité, saisie rapide.
 import {
-  MEALS, deductStock, lastGrams, macrosFor, parseEstimate, parseNumber, pickerCategory, searchFoods, shiftDate, stockOf, uid,
+  MEALS, deductStock, lastGrams, macrosFor, parseEstimate, parseNumber, pickerCategory, removeEntry, searchFoods, shiftDate, stockOf, uid,
+  usualGrams,
 } from '../logic.js';
 import { $, closeSheet, esc, fmt, openSheet, searchMode, sheet, svgIco, toast } from './dom.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
+import { PLUS, addButton, foodLine } from './rows.js';
 import { date, dayNote, foodById, persist, state, zoneOf } from './store.js';
 import { thumbHTML } from './thumb.js';
 
-const CATS = [
-  { id: 'stock', label: 'Dans mon stock', ico: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 10h14M8.5 6.5v1.5M8.5 13v2.5"/>' },
-  { id: 'all', label: 'Tous les aliments', ico: '<path d="M4 6h16M4 12h16M4 18h16"/>' },
-];
-
-const TOOLS = [
-  { action: 'saved-meals', label: 'Mes repas', ico: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>' },
-  { action: 'quick', label: 'Saisie rapide', ico: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>' },
-  { action: 'copy-prev', label: 'Copier hier', ico: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>' },
-];
 export const SCAN_ICO = '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/>';
-const RECENT_MAX = 8;
-
-/** Ligne d'aliment cliquable du choix d'aliment. */
-function pickRow(f, meal) {
-  const st = stockOf(state.stock, f.id);
-  return `
-      <button type="button" class="item" data-action="pick" data-id="${esc(f.id)}" data-meal="${meal}">
-        <span>${esc(f.name)}<br><span class="sub">${fmt(f.per100.kcal)} kcal · ${fmt(f.per100.prot)} g prot /100 g${st > 0 ? ` · <span class="in-stock">${fmt(st)} g en stock</span>` : ''}</span></span>
-      </button>`;
-}
+const RECENT_MAX = 12;
+const TABS = [['recent', 'Récents'], ['stock', 'En stock'], ['meals', 'Mes repas'], ['all', 'Tous']];
+let addTab = 'recent';
 
 /** Dernière ligne de la liste : créer un aliment, avec le texte cherché comme nom. */
 const createRow = (meal, name = '') => `
-      <button type="button" class="item add-row" data-action="food-new-from-add" data-meal="${meal}" data-name="${esc(name)}">${svgIco('<path d="M12 5v14M5 12h14"/>', 18)}<span>${name ? `Créer « ${esc(name)} »` : 'Nouvel aliment'}</span></button>`;
+      <button type="button" class="item add-row" data-action="food-new-from-add" data-meal="${meal}" data-name="${esc(name)}">${svgIco(PLUS, 18)}<span>${name ? `Créer « ${esc(name)} »` : 'Nouvel aliment'}</span></button>`;
 
-/**
- * Ajouter un aliment : recherche et scan en haut, trois raccourcis, l'accès au stock et à la liste complète
- * (sheetCategory), puis les derniers aliments utilisés.
- */
+/** Ligne avec les valeurs de la quantité habituelle : toucher pour la changer, « + » pour l'ajouter telle quelle. */
+function pickLine(f, meal) {
+  const g = usualGrams(state.entries, f), st = stockOf(state.stock, f.id);
+  return foodLine(f, macrosFor(f.per100, g), {
+    attrs: `data-action="pick" data-id="${esc(f.id)}" data-meal="${meal}"`,
+    extra: `<em class="${st > 0 ? 'has' : ''}">${fmt(g)} g</em>`,
+    button: addButton(`data-add="${esc(f.id)}"`, `Ajouter ${fmt(g)} g de ${f.name}`),
+  });
+}
+
+/** Ajouter un aliment : recherche et scan en haut, onglets, puis les lignes. La feuille reste ouverte après « + ». */
 export function sheetAdd(meal) {
   const prevCount = state.entries.filter((e) => e.date === shiftDate(date, -1) && e.meal === meal).length;
-  const inCategory = (id) => pickerCategory(id, state.entries, state.foods, state.stock);
-  const nMeals = (state.meals || []).length;
   openSheet(`
     <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
     ${dayNote()}
@@ -49,48 +39,42 @@ export function sheetAdd(meal) {
       <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
       <button type="button" class="scan-btn" data-action="scan" data-mode="meal" data-meal="${meal}" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button>
     </div>
-    <div class="toolbar search-hide">
-      ${TOOLS.map((t) => `<button type="button" class="tool" data-action="${t.action}" data-meal="${meal}" ${t.action === 'copy-prev' && !prevCount ? 'disabled' : ''}>
-        ${svgIco(t.ico)}<span>${t.label}${t.action === 'saved-meals' && nMeals ? ` (${nMeals})` : ''}</span></button>`).join('')}
-    </div>
-    <div class="cats search-hide">
-      ${CATS.map((c) => { const n = inCategory(c.id).length; return `<button type="button" class="cat" data-action="cat-open" data-cat="${c.id}" data-meal="${meal}" ${n ? '' : 'disabled'}>
-        <span class="cat-ico">${svgIco(c.ico, 20)}</span><span class="cat-txt"><b>${c.label}</b><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span></button>`; }).join('')}
-    </div>
-    <div class="list" id="add-list"></div>`);
-  const list = $('#add-list'), input = $('#add-q');
+    <div class="filters search-hide" id="add-tabs">${TABS.map(([id, label]) => `<button type="button" class="filter" ${id === 'meals' ? `data-action="saved-meals" data-meal="${meal}"` : `data-tab-id="${id}"`}>${label}</button>`).join('')}</div>
+    <div class="list tight" id="add-list"></div>
+    <div class="grid2 search-hide">
+      <button type="button" class="btn" data-action="quick" data-meal="${meal}">Saisie rapide</button>
+      <button type="button" class="btn" data-action="copy-prev" data-meal="${meal}" ${prevCount ? '' : 'disabled'}>Copier hier</button>
+    </div>`);
+  const list = $('#add-list'), input = $('#add-q'), tabs = $('#add-tabs');
   const draw = () => {
     const q = input.value.trim();
+    tabs.querySelectorAll('[data-tab-id]').forEach((b) => b.classList.toggle('on', b.dataset.tabId === addTab));
     if (q) {
-      list.innerHTML = searchFoods(state.foods, q).map((f) => pickRow(f, meal)).join('') + createRow(meal, q);
+      list.innerHTML = searchFoods(state.foods, q).map((f) => pickLine(f, meal)).join('') + createRow(meal, q);
       return;
     }
-    const rec = inCategory('recent').slice(0, RECENT_MAX);
-    list.innerHTML = (rec.length ? `<div class="list-title">Derniers utilisés</div>${rec.map((f) => pickRow(f, meal)).join('')}` : '') + createRow(meal);
+    let foods = pickerCategory(addTab, state.entries, state.foods, state.stock);
+    if (addTab === 'recent') foods = foods.slice(0, RECENT_MAX);
+    list.innerHTML = foods.map((f) => pickLine(f, meal)).join('') + createRow(meal);
   };
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab-id]'); if (b) { addTab = b.dataset.tabId; draw(); } });
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    quickAdd(foodById(b.dataset.add), meal, draw);
+  });
   input.addEventListener('input', draw); draw();
   searchMode(input);
 }
 
-/** Vue plein écran d'une catégorie : tous ses aliments, un filtre, et Retour vers l'écran Ajouter. */
-export function sheetCategory(cat, meal) {
-  const c = CATS.find((x) => x.id === cat) || CATS[1];
-  const foods = pickerCategory(c.id, state.entries, state.foods, state.stock);
-  openSheet(`
-    <header><button class="icon-btn back" data-action="add" data-meal="${meal}" aria-label="Retour"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Retour</button>
-      <h3>${c.label} <span class="muted small">(${foods.length})</span></h3><button class="icon-btn" data-action="close">Fermer</button></header>
-    <input type="search" id="cat-q" placeholder="Filtrer : ${c.label.toLowerCase()}…" aria-label="Filtrer la liste" autocomplete="off">
-    <div class="list" id="cat-list"></div>`);
-  sheet.classList.add('full');
-  const list = $('#cat-list'), input = $('#cat-q');
-  const draw = () => {
-    const q = input.value.trim();
-    const shown = q ? searchFoods(foods, q) : foods;
-    list.innerHTML = shown.map((f) => pickRow(f, meal)).join('') || `<div class="item"><span class="sub">${q ? 'Aucun résultat' : 'Aucun aliment dans cette catégorie.'}</span></div>`;
-  };
-  input.addEventListener('input', draw); draw();
-  searchMode(input);
-  sheet.scrollTop = 0;
+/** Ajout en un geste de la quantité habituelle, annulable. */
+async function quickAdd(food, meal, redraw) {
+  if (!food) return;
+  const g = usualGrams(state.entries, food);
+  addFoodEntry(food, g, meal, date);
+  const { id } = state.entries[state.entries.length - 1];
+  const done = async () => { await persist(); render(); if (sheet.open) redraw(); };
+  markNew(); await done();
+  toast(`Ajouté : ${fmt(g)} g`, 'success', async () => { if (removeEntry(state, id)) await done(); });
 }
 
 /** Ajoute un aliment au journal à une date ; retire du stock ce qui est disponible. */

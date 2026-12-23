@@ -8,6 +8,7 @@ import { $, chevIco, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet,
 import { foodsSeg } from './foods.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
+import { macroLine } from './rows.js';
 import { date, dayNote, foodById, persist, state } from './store.js';
 
 /** Liste des repas enregistrés (), modifiables. */
@@ -17,11 +18,11 @@ export function renderSavedMeals() {
     <div class="row between"><h1>Mes repas</h1><button class="btn primary" data-action="meal-new">+ Nouveau</button></div>
     ${foodsSeg()}
     <h2>${plural(list.length, 'repas enregistré')}</h2>
-    ${list.length ? `<div class="list">${list.map((m) => { const t = savedMealTotals(m); return `
-      <button type="button" class="item" data-action="meal-edit" data-id="${esc(m.id)}">
-        <span>${esc(m.name)}<br><span class="sub">${m.items.map((i) => `${esc(foodById(i.foodId)?.name ?? 'aliment supprimé')} ${fmt(i.grams)} g`).join(' · ')}<br>${t.kcal} kcal · ${fmt(t.prot)} g prot</span></span>
-        ${chevIco}
-      </button>`; }).join('')}</div>`
+    ${list.length ? list.map((m) => { const t = savedMealTotals(m); return `
+      <button type="button" class="card meal-card" data-action="meal-edit" data-id="${esc(m.id)}">
+        <b>${esc(m.name)}</b>${macroLine(t)}
+        <span class="sub">${m.items.map((i) => `${esc(foodById(i.foodId)?.name ?? 'aliment supprimé')} ${fmt(i.grams)} g`).join(', ')}</span>
+      </button>`; }).join('')
       : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche l’étoile à côté d\'un repas dans le Journal.</div>'}`;
 }
 

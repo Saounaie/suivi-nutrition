@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { foodCategory, mapOffProduct, offImageURL, validateState } from '../js/logic.js';
+import { FOOD_GROUPS, filterGroup, foodCategory, mapOffProduct, offImageURL, usualGrams, validateState } from '../js/logic.js';
 
 test('catégorie devinée d\'après le nom', () => {
   const cases = { '6 Oeufs frais plein air': 'oeuf', 'Filets de poulet': 'viande', 'Pommes frites': 'patate', 'Volvic Juicy Fraise': 'boisson',
@@ -27,4 +27,20 @@ test('la photo survit à un export puis import ; non cherchée reste distincte d
   assert.equal(a.image, url);
   assert.equal(b.image, '');
   assert.equal('image' in c, false);
+});
+
+test('les filtres couvrent chaque aliment exactement une fois', () => {
+  const foods = ['Filets de poulet', '6 Oeufs', 'Frites', 'Pâtes', 'Lait', 'Pizza', 'Coca-Cola', 'Ketchup', 'Truc'].map((name) => ({ name }));
+  assert.equal(filterGroup(foods, 'tous').length, foods.length);
+  const parts = FOOD_GROUPS.filter((g) => g.id !== 'tous').flatMap((g) => filterGroup(foods, g.id));
+  assert.equal(parts.length, foods.length);
+  assert.equal(new Set(parts).size, foods.length);
+  assert.deepEqual(filterGroup(foods, 'feculents').map((f) => f.name), ['Frites', 'Pâtes']);
+});
+
+test('quantité habituelle : la dernière, sinon la portion, sinon 100 g', () => {
+  const food = { id: 'f', portions: [{ grams: 125 }] };
+  assert.equal(usualGrams([{ foodId: 'f', date: '2026-12-01', grams: 80 }], food), 80);
+  assert.equal(usualGrams([], food), 125);
+  assert.equal(usualGrams([], { id: 'g', portions: [] }), 100);
 });
