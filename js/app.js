@@ -2,7 +2,7 @@
 import { mealOfHour, reconcileEntries, shiftWeek, todayISO } from './logic.js';
 import { sfx } from './sound.js';
 import { askPersistent, loadState } from './store.js';
-import { copyPrevious, sheetAdd, sheetCategory, sheetQuantity, sheetQuick } from './ui/add.js';
+import { copyPrevious, sheetAdd, sheetQuantity, sheetQuick } from './ui/add.js';
 import { $, closeSheet, dateLabel, sheet, toast } from './ui/dom.js';
 import { seedCleanable, setFoodsView, sheetFood } from './ui/foods.js';
 import { sheetCourses, sheetStockItem } from './ui/fridge.js';
@@ -12,10 +12,11 @@ import { checkProgress, markDayAnnounced } from './ui/motivation.js';
 import { openWizard } from './ui/profile.js';
 import { render } from './ui/router.js';
 import { sheetScan } from './ui/scan.js';
+import { backfillPhotos } from './ui/photos.js';
 import { onExport } from './ui/settings.js';
 import { applyTheme, date, dayChanged, ls, persist, rollOver, setDate, setState, setTab, state } from './ui/store.js';
 import { doSync } from './ui/synchro.js';
-import { setChartDays, setShowAllTrophies, sheetBody, sheetGoal, sheetTrophy, showAllTrophies } from './ui/track.js';
+import { setChartDays, setShowAllTrophies, sheetBody, sheetGoal, sheetMeasure, sheetTrophy, showAllTrophies } from './ui/track.js';
 
 document.addEventListener('click', (e) => {
   const tabBtn = e.target.closest('#tabs button');
@@ -28,7 +29,6 @@ document.addEventListener('click', (e) => {
     'week-nav': () => { setDate(shiftWeek(date, Number(el.dataset.dir), todayISO())); render(); },
     'today-btn': () => { setDate(todayISO()); render(true); },
     add: () => sheetAdd(meal),
-    'cat-open': () => sheetCategory(el.dataset.cat, meal),
     close: closeSheet,
     pick: () => sheetQuantity(id, meal),
     quick: () => sheetQuick(meal),
@@ -42,6 +42,7 @@ document.addEventListener('click', (e) => {
     'body-edit': () => sheetBody(id),
     'weigh-in': () => saveWeighIn(),
     goal: sheetGoal,
+    'body-new': sheetMeasure,
     trophy: () => sheetTrophy(id),
     wizard: () => openWizard(),
     'save-meal': () => sheetSaveMeal(el.dataset.meal),
@@ -112,6 +113,7 @@ async function init() {
   if (ls.get('syncDirty')) doSync();
   watchUpdates();
   watchDay();
+  setTimeout(backfillPhotos, 3000);
 }
 
 init();

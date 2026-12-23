@@ -28,15 +28,16 @@ export function renderToday() {
     const list = entries.filter((e) => e.meal === m.id);
     const mt = totals(list);
     return `
-      <div class="meal-head"><b>${m.label}</b><span>${list.length ? `${mt.kcal} kcal · ${fmt(mt.prot)} g prot` : ''}${list.some((e) => e.foodId) ? ` <button type="button" class="star-btn" data-action="save-meal" data-meal="${m.id}" aria-label="Enregistrer ce repas">☆</button>` : ''}</span></div>
-      <div class="list">
+      <section class="card meal">
+        <div class="meal-head"><h2>${m.label}</h2><span>${list.length ? `${mt.kcal} kcal · ${fmt(mt.prot)} g prot` : ''}</span>
+          ${list.some((e) => e.foodId) ? `<button type="button" class="star-btn" data-action="save-meal" data-meal="${m.id}" aria-label="Enregistrer ce repas">${svgIco(STAR, 19)}</button>` : ''}
+          <button type="button" class="meal-add" data-action="add" data-meal="${m.id}" aria-label="Ajouter au repas : ${m.label}">${svgIco('<path d="M12 5v14M5 12h14"/>', 22)}</button></div>
         ${list.map((e) => `
           <button type="button" class="item ${e.id === lastAddedId ? 'new' : ''}" data-action="entry-menu" data-id="${esc(e.id)}">
-            <span>${esc(e.label)}<br><span class="sub">${e.grams ? fmt(e.grams) + ' g · ' : ''}${e.kcal} kcal · ${fmt(e.prot)} g prot</span></span>
-            ${chevIco}
+            <span class="grow">${esc(e.label)}<br><span class="sub">${e.grams ? fmt(e.grams) + ' g · ' : ''}${fmt(e.prot)} g prot</span></span>
+            <b class="kcal">${e.kcal} kcal</b>${chevIco}
           </button>`).join('')}
-        <button type="button" class="item add-row" data-action="add" data-meal="${m.id}">${plusIcon}<span>${list.length ? 'Ajouter' : 'Ajouter un aliment'}</span></button>
-      </div>`;
+      </section>`;
   }).join('');
   const isPast = date < todayISO();
   const st = dayStatus(t.kcal, state.settings.kcal, isPast);
@@ -47,15 +48,11 @@ export function renderToday() {
     const s2 = dayStatus(k, state.settings.kcal, iso < todayISO());
     return `<button type="button" class="day s-${s2}" data-action="goto" data-date="${iso}" aria-pressed="${iso === date}" ${iso === todayISO() ? 'aria-current="date"' : ''} aria-label="${dateLabel(iso)}" ${iso > todayISO() && !k ? 'disabled' : ''}>${dayNames[i]}<b>${Number(iso.slice(8))}</b><i></i></button>`;
   }).join('');
-  const C = 2 * Math.PI * 52;
+  const C = 2 * Math.PI * 42;
   const ringTarget = C * (1 - Math.min(1, t.kcal / state.settings.kcal));
-  const kcalFromMacros = t.prot * 4 + t.carbs * 4 + t.fat * 9;
-  const share = (g, k) => (kcalFromMacros > 0 ? Math.round(((g * k) / kcalFromMacros) * 100) : 0);
   const partial = partialMacros(entries);
-  const macroNote = (g, k) => (partial ? 'partiel' : `${share(g, k)} % des kcal`);
   const protPct = Math.min(100, Math.round((t.prot / state.settings.prot) * 100));
-  const fibPct = Math.min(100, Math.round((t.fiber / 30) * 100));
-  const mrow = (cls, color, name, val, extra, pct) => `<div class="mrow" style="--dot:${color}"><span class="name">${name}</span><span class="val">${val}${extra ? ` <small>${extra}</small>` : ''}</span><div class="bar ${cls}"><i style="width:${pct}%"></i></div></div>`;
+  const macro = (cls, name, val) => `<div class="mc ${cls}"><span>${name}</span><b>${val}</b></div>`;
   view.innerHTML = `
     <div class="row between">
       <h1>Journal</h1>
@@ -68,30 +65,31 @@ export function renderToday() {
     </div>
     <div class="week">${week}</div>
     ${weighInHTML()}
+    <div class="card summary s-${st}">
+      <div class="sum-top">
+        <div class="ring" role="img" aria-label="${t.kcal} kcal sur ${state.settings.kcal}">
+          <svg viewBox="0 0 104 104"><circle class="ring-bg" cx="52" cy="52" r="42"/><circle class="ring-fg" id="ring" cx="52" cy="52" r="42" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-target="${ringTarget}"/></svg>
+          <div class="ring-num"><span class="big" id="kcal-num" data-to="${Math.abs(left)}">${Math.abs(left)}</span><span class="small muted">${left >= 0 ? 'restantes' : 'en trop'}</span></div>
+        </div>
+        <div class="sum-side">
+          <div class="kv"><span>Mangées</span><b>${t.kcal} kcal</b></div>
+          <div class="kv"><span>Budget</span><b>${state.settings.kcal} kcal</b></div>
+          <div class="kv"><span>Protéines</span><b>${fmt(t.prot)} / ${state.settings.prot} g</b></div>
+          <div class="bar prot"><i style="width:${protPct}%"></i></div>
+          <span class="status">${stText}</span>
+        </div>
+      </div>
+      <div class="mcs three">
+        ${macro('carb', 'Glucides', `${fmt(t.carbs)} g`)}
+        ${macro('fat', 'Lipides', `${fmt(t.fat)} g`)}
+        ${macro('fib', 'Fibres', `${fmt(t.fiber)} <small>/ 30 g</small>`)}
+      </div>
+      ${partial ? '<div class="small muted">Glucides, lipides et fibres partiels : certaines saisies ne les précisent pas.</div>' : ''}
+    </div>
     ${date === todayISO() ? cheerHTML() : ''}
     ${exportNagHTML()}
-    <div class="card hero s-${st}">
-      <div class="hero-top">
-        <div class="ring" role="img" aria-label="${t.kcal} kcal sur ${state.settings.kcal}">
-          <svg viewBox="0 0 120 120"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle class="ring-fg" id="ring" cx="60" cy="60" r="52" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-target="${ringTarget}"/></svg>
-          <div class="ring-num"><span class="big" id="kcal-num" data-to="${Math.abs(left)}">${Math.abs(left)}</span><span class="small muted">${left >= 0 ? 'kcal restantes' : 'au-dessus du budget'}</span></div>
-        </div>
-        <div class="hero-side">
-          <span class="eaten">${t.kcal}</span>
-          <span class="small muted">sur ${state.settings.kcal} kcal</span>
-          <span class="chip-status">${stText}</span>
-        </div>
-      </div>
-      <div class="macro-rows">
-        ${mrow('prot', 'var(--c-prot)', 'Protéines', `${fmt(t.prot)} g`, `/ ${state.settings.prot} g`, protPct)}
-        ${mrow('carb', 'var(--c-carb)', 'Glucides', `${fmt(t.carbs)} g`, macroNote(t.carbs, 4), partial ? 0 : share(t.carbs, 4))}
-        ${mrow('fat', 'var(--c-fat)', 'Lipides', `${fmt(t.fat)} g`, macroNote(t.fat, 9), partial ? 0 : share(t.fat, 9))}
-        ${mrow('fib', 'var(--c-fib)', 'Fibres', `${fmt(t.fiber)} g`, 'repère 30 g', fibPct)}
-      </div>
-    </div>
     ${isPast && !entries.length ? `<div class="card stack"><div class="small muted">Aucune saisie ce jour-là : il ne compte pas dans tes moyennes. Une estimation vaut mieux qu'un trou.</div><button class="btn block" data-action="quick-missed">Noter une estimation</button></div>` : ''}
-    ${meals}
-    <button class="fab" data-action="add" aria-label="Ajouter un aliment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+    ${meals}`;
   bindWeekSwipe();
   $('#weigh-in')?.addEventListener('submit', (e) => { e.preventDefault(); saveWeighIn(); });
   animateHero(left, C, ringTarget);
@@ -120,6 +118,7 @@ export async function saveWeighIn() {
   });
 }
 
+const STAR = '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>';
 const chevron = (d) => svgIco(`<path d="${d}"/>`, 20);
 
 /** Glisser la rangée des jours change de semaine. */

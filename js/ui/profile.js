@@ -14,7 +14,7 @@ export function profileCardHTML() {
   const est = w ? estimate(p, w) : null;
   return `<h2>Mon profil</h2><div class="card stack">
     <div class="prof-grid">
-      <div class="wide"><span class="small muted">Objectif</span><b>${goal.icon} ${goal.label}</b></div>
+      <div class="wide"><span class="small muted">Objectif</span><b>${goal.label}</b></div>
       <div><span class="small muted">Taille</span><b>${fmt(p.height)} cm</b></div>
       <div><span class="small muted">Poids actuel</span><b>${w != null ? fmtKg(w) + ' kg' : '—'}</b></div>
       <div><span class="small muted">Âge</span><b>${ageOf(p.birthDate)} ans</b></div>
@@ -67,16 +67,16 @@ export function openWizard({ first = false } = {}) {
 
   const opts = (field, list) => `<div class="opts">${list.map((o) => `
     <button type="button" class="opt ${String(W[field]) === String(o.id) ? 'on' : ''}" data-opt="${field}" data-v="${o.id}">
-      ${o.icon ? `<span class="opt-ico">${o.icon}</span>` : ''}<span class="opt-txt"><b>${o.label}</b><small>${o.desc}</small></span><span class="opt-check"></span>
+      <span class="opt-txt"><b>${o.label}</b><small>${o.desc}</small></span><span class="opt-check"></span>
     </button>`).join('')}</div>`;
   const field = (id, label, value, extra = '') => `<label class="wz-field">${label}<input type="text" inputmode="decimal" data-f="${id}" value="${esc(String(value ?? '').replace('.', ','))}" autocomplete="off" ${extra}></label>`;
 
   const content = () => {
     const w = num(W.weight);
     switch (W.step) {
-      case 'intro': return `<div class="wz-hero"><div class="wz-logo">🥗</div><h1>Bienvenue</h1>
+      case 'intro': return `<div class="wz-hero"><img class="wz-logo" src="icons/icon.svg" alt=""><h1>Bienvenue</h1>
         <p>Quelques questions pour estimer précisément ton budget calorique et tes protéines, selon ton objectif.</p>
-        <ul class="wz-points"><li><span>🔒</span>Tes données restent sur ton téléphone</li><li><span>⏱️</span>Moins de deux minutes</li><li><span>✏️</span>Modifiable à tout moment dans Réglages</li></ul></div>`;
+        <ul class="wz-points"><li>Tes données restent sur ton téléphone</li><li>Moins de deux minutes</li><li>Modifiable à tout moment dans Réglages</li></ul></div>`;
       case 'goal': return `<h1>Quel est ton objectif ?</h1><p class="wz-sub">On adapte ton budget calorique à ce que tu vises.</p>${opts('goal', GOALS)}`;
       case 'you': return `<h1>Parlons de toi</h1><p class="wz-sub">Ces informations servent au calcul de ton métabolisme (formule de Mifflin-St Jeor).</p>
         <div class="wz-label">Sexe</div>
@@ -100,7 +100,7 @@ export function openWizard({ first = false } = {}) {
             <div><span>Protéines conseillées</span><b>${e.prot} g</b></div>
           </div>
           ${state.profile ? `<div class="wz-note">Ton budget actuel est gardé (${state.settings.kcal} kcal, ${state.settings.prot} g). Estimation de la formule : ${e.kcal} kcal.</div>` : ''}
-          ${weeks ? `<div class="wz-note">🎯 Environ <b>${weeks} semaine${weeks > 1 ? 's' : ''}</b> pour atteindre ${fmt(num(W.target))} kg à ce rythme.</div>` : ''}
+          ${weeks ? `<div class="wz-note">Environ <b>${weeks} semaine${weeks > 1 ? 's' : ''}</b> pour atteindre ${fmt(num(W.target))} kg à ce rythme.</div>` : ''}
           ${e.notes.map((n) => `<div class="wz-note warn">${esc(n)}</div>`).join('')}
           <p class="small muted">Estimation indicative, pas un avis médical. Après 2 à 3 semaines, ajuste selon l'évolution de ta courbe de poids.</p></div>`;
       }

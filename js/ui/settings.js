@@ -19,6 +19,9 @@ export function renderSettings() {
         <label>Budget (kcal / jour)<input type="number" inputmode="numeric" id="s-kcal" value="${s.kcal}"></label>
         <label>Protéines visées (g)<input type="number" inputmode="numeric" id="s-prot" value="${s.prot}"></label>
       </div>
+    </div>
+    <h2>Préférences</h2>
+    <div class="card stack">
       <label>Bruitages
         <select id="s-sounds">
           <option value="on" ${s.sounds !== false ? 'selected' : ''}>Activés</option>

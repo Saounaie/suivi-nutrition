@@ -41,7 +41,7 @@ export function showPop() {
   if (!list.length) return;
   const el = $('#trophy-pop');
   const names = list.length <= 2 ? list.map((t) => esc(t.name)).join(' · ') : 'Grâce à ton historique';
-  el.innerHTML = `<div class="pop-card"><div class="pop-icon">${list.length === 1 ? list[0].icon : '🏆'}</div>
+  el.innerHTML = `<div class="pop-card"><div class="pop-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <div><b>${list.length === 1 ? 'Trophée débloqué !' : `${list.length} trophées débloqués !`}</b><span>${names}</span></div>
     ${list.length > 1 ? '<button type="button" class="pop-btn" data-action="open-trophies">Voir</button>' : ''}</div>`;
   if (!reduceMotion()) {
@@ -68,8 +68,8 @@ export function cheerHTML() {
   const sit = situation({ hour: new Date().getHours(), count: entries.length, kcal: t.kcal, budget: state.settings.kcal, prot: t.prot, protGoal: state.settings.prot, streak: st.log.current, daysAway: st.daysAway });
   const text = msg(sit.key, `${today}:${sit.key}`, sit.vars);
   const chips = [
-    st.log.current >= 1 ? `<span class="streak-chip">🔥 ${plural(st.log.current, 'jour')}${st.log.current >= 2 ? `, joker ${st.log.jokerLeft ? 'dispo' : 'pris'}` : ' de suivi'}</span>` : '',
-    st.budget.current >= 1 ? `<span class="streak-chip">🎯 ${plural(st.budget.current, 'jour')} au budget</span>` : '',
+    st.log.current >= 1 ? `<span class="streak-chip">${plural(st.log.current, 'jour')}${st.log.current >= 2 ? `, joker ${st.log.jokerLeft ? 'dispo' : 'pris'}` : ' de suivi'}</span>` : '',
+    st.budget.current >= 1 ? `<span class="streak-chip">${plural(st.budget.current, 'jour')} au budget</span>` : '',
   ].join('');
   return `<div class="cheer"><p>${esc(text)}</p>${chips ? `<div class="streaks">${chips}</div>` : ''}</div>`;
 }

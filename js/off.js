@@ -1,7 +1,7 @@
 // Client Open Food Facts : lecture seule, sans clé. Limite officielle : 15 requêtes produit / minute / IP.
 import { mapOffProduct, normalizeBarcode } from './logic.js';
 
-const FIELDS = 'code,product_name,product_name_fr,brands,serving_quantity,product_quantity,nutriments';
+const FIELDS = 'code,product_name,product_name_fr,brands,serving_quantity,product_quantity,nutriments,image_front_small_url';
 
 /** Renvoie { status: 'found', food } | { status: 'unknown' } | { status: 'error' } (hors ligne, limite atteinte…). */
 export async function lookupBarcode(code, fetchFn = fetch) {
