@@ -513,3 +513,11 @@ export function filterGroup(foods, groupId) {
   const cats = FOOD_GROUPS.find((g) => g.id === groupId)?.cats;
   return cats ? foods.filter((f) => cats.includes(foodCategory(f.name))) : foods;
 }
+
+/** Produits scannés sans photo connue, les plus utiles d'abord : en stock, puis mangés récemment, puis le reste. */
+export function photoQueue(state) {
+  const rank = new Map([...pickerCategory('stock', state.entries, state.foods, state.stock), ...pickerCategory('recent', state.entries, state.foods, state.stock)]
+    .map((f) => f.id).reverse().map((id, i) => [id, i + 1]));
+  return state.foods.filter((f) => f.source === 'off' && f.barcode && f.image === undefined)
+    .sort((a, b) => (rank.get(b.id) ?? 0) - (rank.get(a.id) ?? 0));
+}

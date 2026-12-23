@@ -14,9 +14,20 @@ const ICONS = {
   autre: 'M5 7h14v13H5zM8 7V4h8v3',
 };
 
+const imgHTML = (url) => `<img src="${esc(url)}" alt="" crossorigin="anonymous" decoding="async">`;
+
 export function thumbHTML(food, size = '') {
   const cat = foodCategory(food?.name), url = offImageURL(food?.image);
-  return `<span class="thumb ${size} k-${cat}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[cat]}"/></svg>${url ? `<img src="${esc(url)}" alt="" crossorigin="anonymous" decoding="async">` : ''}</span>`;
+  return `<span class="thumb ${size}" data-food="${esc(food?.id)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[cat]}"/></svg>${url ? imgHTML(url) : ''}</span>`;
+}
+
+/** Une photo vient d'être trouvée : on la pose sur les vignettes déjà à l'écran, sans redessiner. */
+export function showPhoto(food) {
+  const url = offImageURL(food.image);
+  if (!url) return;
+  document.querySelectorAll('.thumb[data-food]').forEach((el) => {
+    if (el.dataset.food === food.id && !el.querySelector('img')) el.insertAdjacentHTML('beforeend', imgHTML(url));
+  });
 }
 
 // Photo indisponible (hors ligne, retirée) : on laisse voir l'icône.

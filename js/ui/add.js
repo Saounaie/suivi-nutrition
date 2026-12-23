@@ -5,6 +5,7 @@ import {
 } from '../logic.js';
 import { $, closeSheet, esc, fmt, openSheet, searchMode, sheet, svgIco, toast } from './dom.js';
 import { markNew } from './journal.js';
+import { addSavedMeal, mealCard } from './meals.js';
 import { render } from './router.js';
 import { PLUS, addButton, foodLine } from './rows.js';
 import { date, dayNote, foodById, persist, state, zoneOf } from './store.js';
@@ -30,7 +31,8 @@ function pickLine(f, meal) {
 }
 
 /** Ajouter un aliment : recherche et scan en haut, onglets, puis les lignes. La feuille reste ouverte après « + ». */
-export function sheetAdd(meal) {
+export function sheetAdd(meal, tab) {
+  if (tab) addTab = tab;
   const prevCount = state.entries.filter((e) => e.date === shiftDate(date, -1) && e.meal === meal).length;
   openSheet(`
     <header><h3>Ajouter · ${MEALS.find((m) => m.id === meal).label}</h3><button class="icon-btn" data-action="close">Fermer</button></header>
@@ -39,7 +41,7 @@ export function sheetAdd(meal) {
       <input type="search" id="add-q" placeholder="Rechercher un aliment…" aria-label="Rechercher un aliment" autocomplete="off">
       <button type="button" class="scan-btn" data-action="scan" data-mode="meal" data-meal="${meal}" aria-label="Scanner un code-barres">${svgIco(SCAN_ICO, 24)}</button>
     </div>
-    <div class="filters search-hide" id="add-tabs">${TABS.map(([id, label]) => `<button type="button" class="filter" ${id === 'meals' ? `data-action="saved-meals" data-meal="${meal}"` : `data-tab-id="${id}"`}>${label}</button>`).join('')}</div>
+    <div class="filters search-hide" id="add-tabs">${TABS.map(([id, label]) => `<button type="button" class="filter" data-tab-id="${id}">${label}</button>`).join('')}</div>
     <div class="list tight" id="add-list"></div>
     <div class="grid2 search-hide">
       <button type="button" class="btn" data-action="quick" data-meal="${meal}">Saisie rapide</button>
@@ -48,9 +50,16 @@ export function sheetAdd(meal) {
   const list = $('#add-list'), input = $('#add-q'), tabs = $('#add-tabs');
   const draw = () => {
     const q = input.value.trim();
+    if (q) list.classList.remove('meals');
     tabs.querySelectorAll('[data-tab-id]').forEach((b) => b.classList.toggle('on', b.dataset.tabId === addTab));
     if (q) {
       list.innerHTML = searchFoods(state.foods, q).map((f) => pickLine(f, meal)).join('') + createRow(meal, q);
+      return;
+    }
+    list.classList.toggle('meals', addTab === 'meals');
+    if (addTab === 'meals') {
+      list.innerHTML = (state.meals || []).map((m) => mealCard(m, `data-action="saved-open" data-id="${esc(m.id)}" data-meal="${meal}"`, addButton(`data-add-meal="${esc(m.id)}"`, `Ajouter ${m.name}`))).join('')
+        || '<div class="card muted">Aucun repas enregistré. Dans le Journal, touche l’étoile d\'un repas pour l\'enregistrer.</div>';
       return;
     }
     let foods = pickerCategory(addTab, state.entries, state.foods, state.stock);
@@ -59,6 +68,8 @@ export function sheetAdd(meal) {
   };
   tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab-id]'); if (b) { addTab = b.dataset.tabId; draw(); } });
   list.addEventListener('click', (e) => {
+    const meals = e.target.closest('[data-add-meal]');
+    if (meals) { const m = state.meals.find((x) => x.id === meals.dataset.addMeal); if (m) addSavedMeal(m, meal, draw); return; }
     const b = e.target.closest('[data-add]'); if (!b) return;
     quickAdd(foodById(b.dataset.add), meal, draw);
   });

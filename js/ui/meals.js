@@ -1,15 +1,16 @@
 // Repas enregistrés : liste, ajout au journal, modification.
 import {
-  MEALS, cleanSavedMeal, emptyMacros, lastGrams, macrosFor, parseNumber, removeSavedMeal, searchFoods, totals, uid,
+  MEALS, cleanSavedMeal, emptyMacros, lastGrams, macrosFor, parseNumber, removeEntry, removeSavedMeal, searchFoods, totals, uid,
 } from '../logic.js';
 import { sfx } from '../sound.js';
-import { addFoodEntry } from './add.js';
-import { $, chevIco, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet, toast, view } from './dom.js';
+import { addFoodEntry, sheetAdd } from './add.js';
+import { $, closeSheet, esc, fmt, openSheet, plural, searchMode, sheet, toast, view } from './dom.js';
 import { foodsSeg } from './foods.js';
 import { markNew } from './journal.js';
 import { render } from './router.js';
 import { macroLine } from './rows.js';
 import { date, dayNote, foodById, persist, state } from './store.js';
+import { thumbHTML } from './thumb.js';
 
 /** Liste des repas enregistrés (), modifiables. */
 export function renderSavedMeals() {
@@ -18,12 +19,37 @@ export function renderSavedMeals() {
     <div class="row between"><h1>Mes repas</h1><button class="btn primary" data-action="meal-new">+ Nouveau</button></div>
     ${foodsSeg()}
     <h2>${plural(list.length, 'repas enregistré')}</h2>
-    ${list.length ? list.map((m) => { const t = savedMealTotals(m); return `
-      <button type="button" class="card meal-card" data-action="meal-edit" data-id="${esc(m.id)}">
-        <b>${esc(m.name)}</b>${macroLine(t)}
-        <span class="sub">${m.items.map((i) => `${esc(foodById(i.foodId)?.name ?? 'aliment supprimé')} ${fmt(i.grams)} g`).join(', ')}</span>
-      </button>`; }).join('')
-      : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche l’étoile à côté d\'un repas dans le Journal.</div>'}`;
+    ${list.length ? list.map((m) => mealCard(m, `data-action="meal-edit" data-id="${esc(m.id)}"`)).join('')
+      : '<div class="card muted">Aucun repas enregistré. Crée-en un avec « + Nouveau », ou touche l’étoile d\'un repas dans le Journal.</div>'}`;
+}
+
+export const sheetSavedMeals = (meal) => sheetAdd(meal, 'meals');
+
+/** Ligne d'un aliment dans un repas : vignette, nom, quantité. */
+function ingredient(i) {
+  const f = foodById(i.foodId);
+  return `<span class="ing">${thumbHTML(f ?? { name: '' }, 'xs')}<span class="nm">${f ? esc(f.name) : 'aliment supprimé'}</span><em>${fmt(i.grams)} g</em></span>`;
+}
+
+/** Encadré d'un repas enregistré. `button` : bouton « + » optionnel, à côté du nom. */
+export function mealCard(m, attrs, button = '') {
+  return `<div class="card meal-card">
+    <button type="button" class="meal-main" ${attrs}>
+      <span class="meal-title"><b>${esc(m.name)}</b>${macroLine(savedMealTotals(m))}</span>
+      <span class="ings">${m.items.map(ingredient).join('')}</span>
+    </button>${button}</div>`;
+}
+
+/** Ajoute tous les aliments d'un repas enregistré au journal, annulable. */
+export async function addSavedMeal(m, meal, redraw) {
+  const before = state.entries.length;
+  for (const i of m.items) { const f = foodById(i.foodId); if (f) addFoodEntry(f, i.grams, meal, date); }
+  const ids = state.entries.slice(before).map((e) => e.id);
+  if (!ids.length) { toast('Les aliments de ce repas ont été supprimés', 'error'); return false; }
+  const done = async () => { await persist(); render(); if (sheet.open) redraw?.(); };
+  markNew(); await done();
+  toast(`Ajouté : ${m.name}`, 'success', async () => { ids.forEach((id) => removeEntry(state, id)); await done(); });
+  return true;
 }
 
 function savedMealTotals(m) {
@@ -49,34 +75,19 @@ export function sheetSaveMeal(mealId) {
   });
 }
 
-export function sheetSavedMeals(meal) {
-  const list = state.meals || [];
-  openSheet(`
-    <header><h3>Mes repas</h3><button class="icon-btn" data-action="add" data-meal="${meal}">Retour</button></header>
-    ${list.length ? `<div class="list">${list.map((m) => { const t = savedMealTotals(m); return `
-      <button type="button" class="item" data-action="saved-open" data-id="${esc(m.id)}" data-meal="${meal}">
-        <span>${esc(m.name)}<br><span class="sub">${m.items.length} aliment${m.items.length > 1 ? 's' : ''} · ${t.kcal} kcal · ${fmt(t.prot)} g prot</span></span>
-      </button>`; }).join('')}</div>`
-      : '<div class="card muted">Aucun repas enregistré. Dans le Journal, touche l’étoile à côté d\'un repas pour l\'enregistrer, puis ajoute-le en un geste.</div>'}`);
-}
-
 export function sheetSavedMeal(id, meal) {
   const m = (state.meals || []).find((x) => x.id === id); if (!m) return;
-  const t = savedMealTotals(m);
   openSheet(`
     <header><h3>${esc(m.name)}</h3><button class="icon-btn" data-action="saved-meals" data-meal="${meal}">Retour</button></header>
     ${dayNote()}
-    <div class="list">${m.items.map((i) => { const f = foodById(i.foodId); return `<div class="item"><span>${f ? esc(f.name) : '<i>aliment supprimé</i>'}<br><span class="sub">${fmt(i.grams)} g</span></span></div>`; }).join('')}</div>
-    <div class="muted">${t.kcal} kcal · ${fmt(t.prot)} g prot</div>
-    <button class="btn primary block" id="madd">Ajouter à ${esc(MEALS.find((x) => x.id === meal).label.toLowerCase())}</button>
+    <div class="list tight">${m.items.map((i) => { const f = foodById(i.foodId);
+    return f ? `<div class="ln"><div class="ln-main">${thumbHTML(f, 'sm')}<span class="ln-txt"><span class="nm">${esc(f.name)}</span><span class="under">${macroLine(macrosFor(f.per100, i.grams))}<em>${fmt(i.grams)} g</em></span></span></div></div>`
+      : `<div class="ln"><div class="ln-main"><span class="ln-txt muted">Aliment supprimé · ${fmt(i.grams)} g</span></div></div>`; }).join('')}</div>
+    <div class="card between row"><b>Total</b>${macroLine(savedMealTotals(m))}</div>
+    <button class="btn primary block" id="madd">Ajouter : ${esc(MEALS.find((x) => x.id === meal).label.toLowerCase())}</button>
     <button class="btn block" data-action="meal-edit" data-id="${esc(m.id)}" data-meal="${meal}" data-from="add">Modifier ce repas</button>
     <button class="btn danger block" id="mdel">Supprimer ce repas enregistré</button>`);
-  $('#madd').addEventListener('click', async () => {
-    let n = 0;
-    for (const i of m.items) { const f = foodById(i.foodId); if (f) { addFoodEntry(f, i.grams, meal, date); n++; } }
-    if (!n) { toast('Les aliments de ce repas ont été supprimés', 'error'); return; }
-    markNew(); await persist(); closeSheet(); render(); toast('Repas ajouté');
-  });
+  $('#madd').addEventListener('click', async () => { if (await addSavedMeal(m, meal)) closeSheet(); });
   $('#mdel').addEventListener('click', async () => {
     const r = removeSavedMeal(state, id); if (!r) return;
     await persist(); sheetSavedMeals(meal);
