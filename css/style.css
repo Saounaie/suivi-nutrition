@@ -410,5 +410,17 @@ dialog.searching .sheet::before, dialog.searching .search-hide { display: none; 
 .list-note { margin: 8px 4px 6px; }
 .seg.zones { grid-template-columns: repeat(3, 1fr); margin-top: 12px; }
 .seg.zones button { font-size: 13px; padding: 0 2px; }
-.meal-card { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 10px; text-align: left; color: inherit; cursor: pointer; }
-.meal-card .sub { font-size: 13px; color: var(--muted); }
+.meal-card { display: flex; align-items: flex-start; gap: 4px; margin-top: 10px; padding: 12px 12px 8px; }
+.meal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.meal-title { display: flex; flex-direction: column; gap: 2px; min-height: 40px; justify-content: center; }
+.meal-title > b { font-size: 16px; }
+.meal-title .ml { font-size: 13px; grid-template-columns: 66px 40px 44px 40px; }
+.meal-card .ln-add { margin: -2px -4px 0 0; }
+.ings { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 4px; }
+.ing { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.ing .nm { flex: 1; min-width: 0; font-weight: 400; font-size: 13px; }
+.ing em { flex: none; font-style: normal; font-size: 12px; color: var(--muted); }
+.thumb.xs { width: 30px; height: 30px; border-radius: 7px; }
+.list.tight.meals { background: none; border: 0; padding: 0; overflow: visible; }
+.list.meals .meal-card:first-child { margin-top: 0; }
+div.ln-main { cursor: default; }

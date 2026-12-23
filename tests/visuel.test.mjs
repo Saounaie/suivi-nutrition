@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOOD_GROUPS, filterGroup, foodCategory, mapOffProduct, offImageURL, usualGrams, validateState } from '../js/logic.js';
+import { FOOD_GROUPS, filterGroup, foodCategory, mapOffProduct, offImageURL, photoQueue, usualGrams, validateState } from '../js/logic.js';
 
 test('catégorie devinée d\'après le nom', () => {
   const cases = { '6 Oeufs frais plein air': 'oeuf', 'Filets de poulet': 'viande', 'Pommes frites': 'patate', 'Volvic Juicy Fraise': 'boisson',
@@ -43,4 +43,13 @@ test('quantité habituelle : la dernière, sinon la portion, sinon 100 g', () =>
   assert.equal(usualGrams([{ foodId: 'f', date: '2026-12-01', grams: 80 }], food), 80);
   assert.equal(usualGrams([], food), 125);
   assert.equal(usualGrams([], { id: 'g', portions: [] }), 100);
+});
+
+test('photos à chercher : en stock d\'abord, puis les derniers mangés, puis le reste', () => {
+  const food = (id, extra) => ({ id, name: id, name: String(id), source: 'off', barcode: '1234567' + id, ...extra });
+  const state = {
+    foods: [food('a'), food('b'), food('c'), food('d', { image: '' }), { id: 'e', name: 'e', source: 'manual', barcode: '99999999' }, food('f', { barcode: '' })],
+    entries: [{ foodId: 'b', date: '2026-12-20' }], stock: [{ foodId: 'c', grams: 10 }],
+  };
+  assert.deepEqual(photoQueue(state).map((f) => f.id), ['c', 'b', 'a']);
 });

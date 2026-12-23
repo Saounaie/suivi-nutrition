@@ -113,7 +113,8 @@ async function init() {
   if (ls.get('syncDirty')) doSync();
   watchUpdates();
   watchDay();
-  setTimeout(backfillPhotos, 3000);
+  setTimeout(backfillPhotos, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') backfillPhotos(); });
 }
 
 init();
